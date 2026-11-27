@@ -1,5 +1,5 @@
 // Station grid: tiles, rooms, passability and pathfinding. No DOM access.
-import { MAP_W, MAP_H, ROOMS, DOORS, MACHINES, DEBRIS } from './data.js';
+import { MAP_W, MAP_H, ROOMS, DOORS, MACHINES, DEBRIS, ASTEROID_MAP, CRYSTALS_PER_NODE } from './data.js';
 
 export const VOID = 0, FLOOR = 1, WALL = 2, DOOR = 3;
 
@@ -42,8 +42,38 @@ export function isDoorOpen(state, door) {
   return door.lock.type === 'open' || Boolean(state.doors[door.id]);
 }
 
+// ---------- Asteroid ----------
+export const AST_W = Math.max(...ASTEROID_MAP.map(r => r.length));
+export const AST_H = ASTEROID_MAP.length;
+const astTiles = new Uint8Array(AST_W * AST_H);
+/** Objects on the asteroid, parsed from ASTEROID_MAP. */
+export const AST = { nodes: [], boulders: [], egg: null, pod: null, spawn: null };
+ASTEROID_MAP.forEach((row, y) => [...row].forEach((ch, x) => {
+  if (ch === ' ') return;
+  astTiles[y * AST_W + x] = FLOOR;
+  if (ch === 'R') AST.boulders.push({ x, y });
+  if (ch === 'C') AST.nodes.push({ id: `n${AST.nodes.length + 1}`, x, y, crystals: CRYSTALS_PER_NODE });
+  if (ch === 'E') AST.egg = { x, y };
+  if (ch === 'P') AST.pod = { x, y };
+}));
+AST.spawn = [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([dx, dy]) => ({ x: AST.pod.x + dx, y: AST.pod.y + dy }))
+  .find(t => ASTEROID_MAP[t.y]?.[t.x] === '.');
+
+export function astTileAt(x, y) {
+  return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < AST_W && y < AST_H ? astTiles[y * AST_W + x] : VOID;
+}
+export function astObjectAt(state, x, y) {
+  if (AST.pod.x === x && AST.pod.y === y) return { type: 'pod', id: 'pod' };
+  if (AST.egg.x === x && AST.egg.y === y) return { type: 'egg', id: 'egg' };
+  if (AST.boulders.some(b => b.x === x && b.y === y)) return { type: 'boulder' };
+  const node = AST.nodes.find(n => n.x === x && n.y === y);
+  if (node && !(state.expedition?.mined || []).includes(node.id)) return { type: 'node', id: node.id };
+  return null;
+}
+
 /** Can the engineer stand on this tile right now? */
 export function passable(state, x, y) {
+  if (state.scene === 'asteroid') return astTileAt(x, y) === FLOOR && !astObjectAt(state, x, y);
   const t = tileAt(x, y);
   if (t === FLOOR) return !machineAt(x, y) && !debrisAt(x, y, state);
   if (t === DOOR) return isDoorOpen(state, doorAt(x, y));
@@ -55,7 +85,7 @@ const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 /** Breadth-first shortest path. Returns an array of tiles including start, or null. */
 export function findPath(state, start, goal) {
   if (!passable(state, goal.x, goal.y)) return null;
-  const key = (x, y) => y * MAP_W + x;
+  const key = (x, y) => y * 64 + x;
   const came = new Map([[key(start.x, start.y), null]]);
   const queue = [{ x: start.x, y: start.y, d: -1 }];
   for (let i = 0; i < queue.length; i++) {

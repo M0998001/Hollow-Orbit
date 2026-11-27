@@ -49,6 +49,11 @@ button:focus-visible, canvas:focus-visible { outline: 2px solid var(--teal); out
 .chip i { font-style: normal; color: var(--amber); font-size: 14px; line-height: 1; }
 .chip b { font-size: 14px; }
 #chipParts i { color: #a9d4ff; }
+.chip.crystals i { color: #c9a0ff; }
+.chip[hidden] { display: none; }
+.chip.o2 i { color: #9fe8ff; font-size: 11px; font-weight: 800; }
+.chip.o2.low { border-color: var(--red); animation: o2pulse .8s infinite alternate; }
+@keyframes o2pulse { to { background: #4a1a24e6; } }
 .chip.power i { color: #7ff3dc; }
 .chip.power.off i { color: var(--red); }
 .chip.pop { transform: scale(1.18); border-color: var(--amber); }

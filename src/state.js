@@ -1,16 +1,21 @@
 // Game state shape, saving and loading. No DOM access (storage is injected).
-import { SPAWN, DEBRIS, MACHINES, DOORS } from './data.js';
+import { SPAWN, DEBRIS, MACHINES, DOORS, UPGRADES } from './data.js';
 import { passable, tileAt, roomAt, machineAt, FLOOR } from './map.js';
 
-export const SAVE_KEY = 'hollow-orbit-save-v4';
-export const STATE_VERSION = 4;
-const OLD_KEYS = ['hollow-orbit-save-v3']; // version 3 saves (milestone 0.3) are upgraded in place
+export const SAVE_KEY = 'hollow-orbit-save-v5';
+export const STATE_VERSION = 5;
+const OLD_KEYS = ['hollow-orbit-save-v4', 'hollow-orbit-save-v3']; // older saves are upgraded in place
 
 export function newState(now = Date.now()) {
   return {
     version: STATE_VERSION,
     scrap: 0,
     parts: 0,
+    crystals: 0,
+    upgrades: {},         // upgrade id -> true
+    scene: 'station',     // 'station' or 'asteroid'
+    expedition: null,     // { o2, maxO2, mined: [node ids], haul } while on the asteroid
+    stationPlayer: null,  // where the engineer stood before launching
     cleared: [],          // debris ids already salvaged
     doors: {},            // door id -> true once opened
     machines: {},         // machine id -> true once restored
@@ -37,9 +42,13 @@ const nonNegInt = (v, fallback = 0) => (Number.isFinite(v) && v >= 0 ? Math.floo
 /** Validates untrusted saved data and fills in anything missing. */
 export function sanitize(raw, now = Date.now()) {
   const s = newState(now);
-  if (!raw || typeof raw !== 'object' || (raw.version !== STATE_VERSION && raw.version !== 3)) return s;
+  if (!raw || typeof raw !== 'object' || ![3, 4, STATE_VERSION].includes(raw.version)) return s;
   s.scrap = nonNegInt(raw.scrap);
   s.parts = nonNegInt(raw.parts);
+  s.crystals = nonNegInt(raw.crystals);
+  if (raw.upgrades && typeof raw.upgrades === 'object') {
+    for (const u of UPGRADES) if (raw.upgrades[u.id] === true) s.upgrades[u.id] = true;
+  }
   s.cleared = Array.isArray(raw.cleared) ? [...new Set(raw.cleared.filter(id => DEBRIS_IDS.has(id)))] : [];
   for (const [key, set, target] of [['doors', DOOR_IDS, s.doors], ['machines', MACHINE_IDS, s.machines]]) {
     if (raw[key] && typeof raw[key] === 'object') {
@@ -71,7 +80,14 @@ export function sanitize(raw, now = Date.now()) {
   s.introSeen = raw.introSeen === true;
   s.completeSeen = raw.completeSeen === true;
   s.savedAt = Number.isFinite(raw.savedAt) ? raw.savedAt : now;
-  if (raw.player && passable(s, raw.player.x, raw.player.y)) s.player = { x: raw.player.x, y: raw.player.y };
+  // Saves always reopen on the station. If the game closed mid-expedition, the shuttle
+  // autopilots home and the crystals already mined are kept.
+  let player = raw.player;
+  if (raw.scene === 'asteroid') {
+    s.crystals += Math.min(60, nonNegInt(raw.expedition && raw.expedition.haul));
+    player = raw.stationPlayer;
+  }
+  if (player && passable(s, player.x, player.y)) s.player = { x: player.x, y: player.y };
   return s;
 }
 

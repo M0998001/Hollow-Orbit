@@ -5,8 +5,9 @@ import {
   RECYCLE_INTERVAL, HOPPER_CAP, CRAFT_TIME, CRAFT_COST, CRAFT_QUEUE_MAX,
   OFFLINE_CAP_SECONDS, WORK_TIME, MAP_W, MAP_H,
   MAX_DRONES, DRONE_COST, DRONE_SPEED, DRONE_WORK, DRONE_HOPPER_MIN, DRIFT_INTERVAL, DRIFT_MAX,
+  UPGRADES, BASE_OXYGEN, LOW_OXYGEN,
 } from './data.js';
-import { isDoorOpen, liveDebris, findDebris, passable, roomAt } from './map.js';
+import { isDoorOpen, liveDebris, findDebris, passable, roomAt, AST } from './map.js';
 
 export const machineById = id => MACHINES.find(m => m.id === id);
 export const debrisById = (id, s) => findDebris(s, id);
@@ -22,6 +23,15 @@ export function powerUsed(s) {
 }
 export const powerFree = s => powerCap(s) - powerUsed(s);
 
+// Upgrade-aware tuning
+export const hasUpgrade = (s, id) => Boolean(s.upgrades && s.upgrades[id]);
+export const hopperCap = s => (hasUpgrade(s, 'compressor') ? 16 : HOPPER_CAP);
+export const recycleInterval = s => (hasUpgrade(s, 'compressor') ? RECYCLE_INTERVAL / 2 : RECYCLE_INTERVAL);
+export const droneSpeed = s => (hasUpgrade(s, 'thrusters') ? DRONE_SPEED * 1.6 : DRONE_SPEED);
+export const maxOxygen = s => BASE_OXYGEN + (hasUpgrade(s, 'tanks') ? 40 : 0);
+export const nextUpgrade = s => UPGRADES.find(u => !hasUpgrade(s, u.id)) || null;
+const astNode = id => AST.nodes.find(n => n.id === id);
+
 export function canAfford(s, cost = {}) {
   return Object.entries(cost).every(([k, v]) => (s[k] || 0) >= v);
 }
@@ -33,10 +43,10 @@ function removeDebris(s, id) {
   else if (!s.cleared.includes(id)) s.cleared.push(id);
 }
 
-const RES_NAMES = { scrap: 'scrap', parts: 'part' };
+const RES_NAMES = { scrap: 'scrap', parts: 'part', crystals: 'crystal' };
 export function costText(cost = {}) {
   const parts = Object.entries(cost).filter(([, v]) => v > 0)
-    .map(([k, v]) => `${v} ${RES_NAMES[k] || k}${k === 'parts' && v !== 1 ? 's' : ''}`);
+    .map(([k, v]) => `${v} ${RES_NAMES[k] || k}${k !== 'scrap' && v !== 1 ? 's' : ''}`);
   return parts.length ? parts.join(' + ') : 'free';
 }
 export function missingText(s, cost = {}) {
@@ -49,7 +59,10 @@ export function targetPos(target, s) {
   if (!target) return null;
   const src = target.type === 'debris' ? debrisById(target.id, s)
     : target.type === 'machine' ? machineById(target.id)
-    : target.type === 'door' ? doorById(target.id) : null;
+    : target.type === 'door' ? doorById(target.id)
+    : target.type === 'node' ? astNode(target.id)
+    : target.type === 'egg' ? AST.egg
+    : target.type === 'pod' ? AST.pod : null;
   return src ? { x: src.x, y: src.y } : null;
 }
 
@@ -59,11 +72,16 @@ export function isInteractive(s, target) {
   if (target.type === 'debris') return liveDebris(s).some(d => d.id === target.id);
   if (target.type === 'machine') return Boolean(machineById(target.id));
   if (target.type === 'door') { const d = doorById(target.id); return Boolean(d) && !isDoorOpen(s, d); }
+  if (target.type === 'node') return s.scene === 'asteroid' && Boolean(astNode(target.id)) && !s.expedition.mined.includes(target.id);
+  if (target.type === 'egg' || target.type === 'pod') return s.scene === 'asteroid';
   return false;
 }
 
 export function workTime(s, target) {
   if (target.type === 'debris') return debrisById(target.id, s)?.big ? WORK_TIME.big : WORK_TIME.debris;
+  if (target.type === 'node') return 0.9;
+  if (target.type === 'egg') return s.flags.egg ? WORK_TIME.info : 1.4;
+  if (target.type === 'pod') return 0.6;
   if (target.type === 'door') return doorById(target.id)?.lock.type === 'repair' && canAfford(s, doorById(target.id).lock.cost) ? WORK_TIME.door : WORK_TIME.info;
   const m = machineById(target.id);
   if (!m) return 0;
@@ -74,6 +92,8 @@ export function workTime(s, target) {
   if (m.kind === 'recycler') return s.hopper > 0 ? WORK_TIME.collect : WORK_TIME.info;
   if (m.kind === 'fabricator') return canAfford(s, CRAFT_COST) && s.craft.queue < CRAFT_QUEUE_MAX ? WORK_TIME.craft : WORK_TIME.info;
   if (m.kind === 'dock') return canAfford(s, DRONE_COST) && s.droneCount < MAX_DRONES ? WORK_TIME.restore : WORK_TIME.info;
+  if (m.kind === 'shuttle') return 0.6;
+  if (m.kind === 'lab') { const u = nextUpgrade(s); return u && canAfford(s, u.cost) ? 0.8 : WORK_TIME.info; }
   return WORK_TIME.info;
 }
 
@@ -100,6 +120,22 @@ export function interact(s, target) {
     events.push({ type: 'gain', res: 'scrap', amount: d.scrap, at });
     return { ok: true, message: `Salvaged ${d.scrap} scrap.`, events };
   }
+
+  if (target.type === 'node') {
+    const node = astNode(target.id);
+    if (!node || !isInteractive(s, target)) return { ok: false, message: 'Already mined.', events };
+    s.expedition.mined.push(node.id);
+    s.expedition.haul += node.crystals;
+    events.push({ type: 'gain', res: 'crystals', amount: node.crystals, at });
+    return { ok: true, message: `Mined ${node.crystals} crystals. They're in your pack until you get back to the pod.`, events };
+  }
+  if (target.type === 'egg') {
+    if (s.flags.egg) return { ok: true, message: 'The pedestal is empty and still faintly warm.', events };
+    s.flags.egg = true;
+    events.push({ type: 'egg', at });
+    return { ok: true, message: 'You lift the egg from its pedestal. It is warm, and it pulses in time with the signal. Get it back to the pod!', events };
+  }
+  if (target.type === 'pod') return returnToStation(s, false, events);
 
   if (target.type === 'door') {
     const door = doorById(target.id);
@@ -159,6 +195,24 @@ export function interact(s, target) {
     events.push({ type: 'gain', res: 'scrap', amount, at });
     return { ok: true, message: `Collected ${amount} scrap from the recycler.`, events };
   }
+  if (m.kind === 'shuttle') {
+    if (s.scene !== 'station') return { ok: false, message: '', events };
+    s.stationPlayer = { ...s.player };
+    s.scene = 'asteroid';
+    s.expedition = { o2: maxOxygen(s), maxO2: maxOxygen(s), mined: [], haul: 0 };
+    s.player = { ...AST.spawn };
+    events.push({ type: 'scene', scene: 'asteroid' });
+    return { ok: true, message: `Touchdown. You have ${Math.round(maxOxygen(s))} seconds of oxygen.`, events };
+  }
+  if (m.kind === 'lab') {
+    const u = nextUpgrade(s);
+    if (!u) return { ok: true, message: 'Every upgrade is installed. More research will come later.', events };
+    if (!canAfford(s, u.cost)) { events.push({ type: 'error', at }); return { ok: false, message: `${u.name} needs ${missingText(s, u.cost)} more. Crystals come from the asteroid.`, events }; }
+    pay(s, u.cost);
+    s.upgrades[u.id] = true;
+    events.push({ type: 'restore', id: m.id, at });
+    return { ok: true, message: `${u.name} installed. ${u.desc}`, events };
+  }
   if (m.kind === 'dock') {
     if (s.droneCount >= MAX_DRONES) return { ok: false, message: `The dock is full: ${MAX_DRONES} drones.`, events };
     if (!canAfford(s, DRONE_COST)) { events.push({ type: 'error', at }); return { ok: false, message: `A new drone costs ${costText(DRONE_COST)}. Needs ${missingText(s, DRONE_COST)} more.`, events }; }
@@ -183,14 +237,19 @@ export function tick(s, dt, { offline = false } = {}) {
   const events = [];
   drift(s, dt, events);
   if (!offline) updateDrones(s, dt, events);
-  if (isRestored(s, 'recycler') && s.hopper < HOPPER_CAP) {
+  if (s.scene === 'asteroid' && s.expedition && !offline) {
+    s.expedition.o2 -= dt;
+    if (s.expedition.o2 <= 0) returnToStation(s, true, events);
+  }
+  const cap = hopperCap(s), interval = recycleInterval(s);
+  if (isRestored(s, 'recycler') && s.hopper < cap) {
     s.hopperTimer += dt;
-    while (s.hopperTimer >= RECYCLE_INTERVAL && s.hopper < HOPPER_CAP) {
-      s.hopperTimer -= RECYCLE_INTERVAL;
+    while (s.hopperTimer >= interval && s.hopper < cap) {
+      s.hopperTimer -= interval;
       s.hopper += 1;
       events.push({ type: 'hopper', at: targetPos({ type: 'machine', id: 'recycler' }) });
     }
-    if (s.hopper >= HOPPER_CAP) s.hopperTimer = 0;
+    if (s.hopper >= cap) s.hopperTimer = 0;
   }
   if (isRestored(s, 'fabricator') && s.craft.queue > 0) {
     s.craft.progress += dt;
@@ -218,6 +277,7 @@ export function applyOffline(s, now = Date.now()) {
 /** Opens doors whose conditions are now met. Returns events. */
 export function syncDoors(s) {
   const events = [];
+  if (s.droneCount >= 2) s.flags.fleet = true;
   for (const door of DOORS) {
     if (isDoorOpen(s, door)) continue;
     const { lock } = door;
@@ -249,6 +309,9 @@ const DONE = {
   comms: s => isRestored(s, 'comms'),
   dock: s => isRestored(s, 'dock'),
   fleet: s => s.droneCount >= 2,
+  shuttle: s => isRestored(s, 'shuttle'),
+  expedition: s => Boolean(s.flags.egg) && s.scene === 'station',
+  research: s => Object.keys(s.upgrades || {}).length > 0,
   done: () => false,
 };
 
@@ -274,6 +337,9 @@ export function objectiveProgress(s) {
     case 'comms': return `${need({ parts: 3, scrap: 6 })} · ${Math.min(3, Math.max(0, powerFree(s)))}/3 power`;
     case 'dock': return need({ parts: 2, scrap: 6 });
     case 'fleet': return need({ parts: 2, scrap: 4 });
+    case 'shuttle': return need({ parts: 4, scrap: 10 });
+    case 'expedition': return s.scene === 'asteroid' ? `O₂ ${Math.ceil(s.expedition.o2)}s · ${s.flags.egg ? 'return to the pod' : 'find the signal'}` : 'Launch from the Survey Shuttle';
+    case 'research': return isRestored(s, 'lab') ? need(nextUpgrade(s)?.cost || {}) : need({ scrap: 6 });
     default: return 'Station stable';
   }
 }
@@ -297,6 +363,21 @@ function scrapSource(s, from) {
 
 /** Suggests what the player should walk to next. Used for the guidance beacon. */
 export function objectiveTarget(s, from = s.player) {
+  if (s.scene === 'asteroid') {
+    const ex = s.expedition;
+    const pod = { type: 'pod', id: 'pod' };
+    if (!ex || ex.o2 < LOW_OXYGEN) return pod;
+    if (!s.flags.egg) return { type: 'egg', id: 'egg' };
+    let best = null, bestD = Infinity;
+    for (const n of AST.nodes) {
+      if (ex.mined.includes(n.id)) continue;
+      const d = Math.abs(n.x - from.x) + Math.abs(n.y - from.y);
+      if (d < bestD) { bestD = d; best = n; }
+    }
+    // Head home once the pack has enough for the next upgrade (or everything is mined)
+    const want = (nextUpgrade(s)?.cost.crystals || 4) - s.crystals;
+    return best && ex.haul < Math.max(want, 4) ? { type: 'node', id: best.id } : pod;
+  }
   const o = OBJECTIVES[objectiveIndex(s)];
   const machine = id => ({ type: 'machine', id });
   const getParts = (n, scrapAfter) => {
@@ -314,6 +395,13 @@ export function objectiveTarget(s, from = s.player) {
     case 'comms': return getParts(3, 6) || (s.scrap >= 6 ? machine('comms') : scrapSource(s, from));
     case 'dock': return getParts(2, 6) || (s.scrap >= 6 ? machine('dock') : scrapSource(s, from));
     case 'fleet': return getParts(2, 4) || (s.scrap >= 4 ? machine('dock') : scrapSource(s, from));
+    case 'shuttle': return getParts(4, 10) || (s.scrap >= 10 ? machine('shuttle') : scrapSource(s, from));
+    case 'expedition': return machine('shuttle');
+    case 'research': {
+      if (!isRestored(s, 'lab')) return s.scrap >= 6 ? machine('lab') : scrapSource(s, from);
+      const u = nextUpgrade(s);
+      return u && canAfford(s, u.cost) ? machine('lab') : machine('shuttle');
+    }
     default: return null;
   }
 }
@@ -322,6 +410,19 @@ export function objectiveTarget(s, from = s.player) {
 
 export function describe(s, target) {
   if (!target) return null;
+  if (target.type === 'node') {
+    const mined = s.expedition?.mined.includes(target.id);
+    return { kind: 'MINERAL', title: 'Crystal outcrop', desc: mined ? 'Mined out.' : 'Violet crystals humming at the same frequency as the signal. The Research Bench can use them.', meta: mined ? 'MINED' : `YIELD · +${astNode(target.id)?.crystals || 0} CRYSTALS`, action: mined ? null : 'Mine crystals', enabled: !mined };
+  }
+  if (target.type === 'egg') {
+    return s.flags.egg
+      ? { kind: 'SIGNAL', title: 'Empty pedestal', desc: 'This is where the egg rested. The signal has gone quiet.', meta: 'RECOVERED', action: null }
+      : { kind: 'SIGNAL', title: 'Signal source', desc: 'A smooth, warm egg on a carved stone pedestal. It pulses in time with the signal.', meta: 'ORIGIN · UNKNOWN', action: 'Recover the egg', enabled: true };
+  }
+  if (target.type === 'pod') {
+    const ex = s.expedition;
+    return { kind: 'SHUTTLE', title: 'Landing pod', desc: 'Your ride home. Crystals in your pack only count once you are back aboard.', meta: ex ? `PACK · ${ex.haul} CRYSTALS · O₂ ${Math.ceil(ex.o2)}s` : '', action: 'Return to station', enabled: true };
+  }
   if (target.type === 'debris') {
     const d = debrisById(target.id, s) || { id: target.id, scrap: 0 };
     const gone = !liveDebris(s).some(x => x.id === d.id);
@@ -356,7 +457,15 @@ export function describe(s, target) {
     };
   }
   const base = { kind: 'SYSTEM', title: m.name, desc: m.doneDesc };
-  if (m.kind === 'recycler') return { ...base, meta: `HOPPER · ${s.hopper}/${HOPPER_CAP} SCRAP`, action: s.hopper ? `Collect ${s.hopper} scrap` : 'Hopper empty', enabled: s.hopper > 0 };
+  if (m.kind === 'shuttle') {
+    return { ...base, meta: `OXYGEN · ${Math.round(maxOxygen(s))}s · CRYSTALS · ${s.crystals}`, action: 'Launch expedition', enabled: true };
+  }
+  if (m.kind === 'lab') {
+    const u = nextUpgrade(s);
+    if (!u) return { ...base, meta: 'ALL UPGRADES INSTALLED', action: null };
+    return { ...base, desc: `Next: ${u.name}. ${u.desc}`, meta: `COST · ${costText(u.cost).toUpperCase()} · YOU HAVE ${s.crystals}`, action: `Install ${u.name}`, enabled: canAfford(s, u.cost), repeatable: true };
+  }
+  if (m.kind === 'recycler') return { ...base, meta: `HOPPER · ${s.hopper}/${hopperCap(s)} SCRAP`, action: s.hopper ? `Collect ${s.hopper} scrap` : 'Hopper empty', enabled: s.hopper > 0 };
   if (m.kind === 'dock') {
     const full = s.droneCount >= MAX_DRONES;
     return { ...base, meta: `DRONES · ${s.droneCount}/${MAX_DRONES}`, action: full ? 'Dock full' : `Build drone (${costText(DRONE_COST)})`, enabled: !full && canAfford(s, DRONE_COST), repeatable: true };
@@ -412,6 +521,7 @@ export function findDriftSpot(s, rng = Math.random) {
 }
 
 function drift(s, dt, events) {
+  if (s.scene !== 'station') return;
   if (!s.flags.signal || s.spawned.length >= DRIFT_MAX) { if (s.spawned.length >= DRIFT_MAX) s.driftTimer = 0; return; }
   s.driftTimer += dt;
   while (s.driftTimer >= DRIFT_INTERVAL && s.spawned.length < DRIFT_MAX) {
@@ -452,8 +562,8 @@ function pickJob(s, drone) {
 }
 
 /** Moves a drone toward a point; returns true on arrival. */
-function fly(drone, to, dt) {
-  const dx = to.x - drone.x, dy = to.y - drone.y, dist = Math.hypot(dx, dy), step = DRONE_SPEED * dt;
+function fly(drone, to, dt, speed = DRONE_SPEED) {
+  const dx = to.x - drone.x, dy = to.y - drone.y, dist = Math.hypot(dx, dy), step = speed * dt;
   if (dist <= step) { drone.x = to.x; drone.y = to.y; return true; }
   drone.x += dx / dist * step; drone.y += dy / dist * step;
   return false;
@@ -465,7 +575,7 @@ function updateDrones(s, dt, events) {
   for (const drone of s.drones) {
     if (drone.carry > 0) {
       // Returning home with cargo
-      if (fly(drone, HOME, dt)) {
+      if (fly(drone, HOME, dt, droneSpeed(s))) {
         s.scrap += drone.carry;
         events.push({ type: 'gain', res: 'scrap', amount: drone.carry, at: { x: DOCK.x, y: DOCK.y }, drone: true });
         drone.carry = 0; drone.job = null;
@@ -475,10 +585,10 @@ function updateDrones(s, dt, events) {
     if (drone.job && !isInteractive(s, drone.job)) { drone.job = null; drone.work = 0; }
     if (drone.job?.type === 'machine' && s.hopper === 0) { drone.job = null; drone.work = 0; }
     if (!drone.job) drone.job = pickJob(s, drone);
-    if (!drone.job) { fly(drone, HOME, dt); continue; }
+    if (!drone.job) { fly(drone, HOME, dt, droneSpeed(s)); continue; }
     const pos = targetPos(drone.job, s);
     const hover = { x: pos.x - 0.35, y: pos.y - 0.35 };
-    if (!fly(drone, hover, dt)) { drone.work = 0; continue; }
+    if (!fly(drone, hover, dt, droneSpeed(s))) { drone.work = 0; continue; }
     drone.work += dt;
     if (drone.work < DRONE_WORK) continue;
     drone.work = 0;
@@ -490,4 +600,25 @@ function updateDrones(s, dt, events) {
     }
     drone.job = drone.carry ? drone.job : null;
   }
+}
+
+// ---------- Expeditions ----------
+
+/** Ends an expedition. If oxygen ran out, half the haul is lost in the emergency recall. */
+export function returnToStation(s, emergency, events = []) {
+  const ex = s.expedition;
+  const kept = emergency ? Math.floor(ex.haul / 2) : ex.haul;
+  s.crystals += kept;
+  s.scene = 'station';
+  s.expedition = null;
+  s.player = s.stationPlayer || { x: 3, y: 14 };
+  s.stationPlayer = null;
+  events.push({ type: 'scene', scene: 'station' });
+  if (kept) events.push({ type: 'gain', res: 'crystals', amount: kept, at: targetPos({ type: 'machine', id: 'shuttle' }) });
+  const egg = s.flags.egg ? ' The egg is safe in the Launch Bay.' : '';
+  const message = emergency
+    ? `Oxygen depleted! The shuttle's autopilot pulled you home. You kept ${kept} of ${ex.haul} crystals.${egg}`
+    : `Back aboard with ${kept} crystal${kept === 1 ? '' : 's'}.${egg}`;
+  if (emergency) events.push({ type: 'toast', message, error: true });
+  return { ok: true, message, events, emergency };
 }

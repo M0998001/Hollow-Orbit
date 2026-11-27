@@ -5,7 +5,7 @@ const $ = id => document.getElementById(id);
 
 export function createUI(handlers) {
   const el = {
-    scrap: $('scrap'), parts: $('parts'), power: $('power'),
+    scrap: $('scrap'), parts: $('parts'), power: $('power'), crystals: $('crystals'), chipCrystals: $('chipCrystals'), powerIcon: $('powerIcon'),
     chipScrap: $('chipScrap'), chipParts: $('chipParts'), chipPower: $('chipPower'),
     objective: $('objective'), objStep: $('objStep'), objTitle: $('objTitle'), objDetail: $('objDetail'), objProgress: $('objProgress'),
     banner: $('banner'), bannerName: $('bannerName'), bannerSub: $('bannerSub'),
@@ -57,8 +57,16 @@ export function createUI(handlers) {
     if (prevParts !== undefined && state.parts > prevParts) pop(el.chipParts);
     last.scrapN = state.scrap; last.partsN = state.parts;
     const cap = powerCap(state), used = powerUsed(state);
-    set(el.power, 'power', `${used}/${cap}`);
-    el.chipPower.classList.toggle('off', cap === 0);
+    const away = state.scene === 'asteroid' && state.expedition;
+    // On the asteroid the power chip becomes an oxygen countdown.
+    set(el.powerIcon, 'pi', away ? 'O₂' : '⚡︎');
+    set(el.power, 'power', away ? `${Math.max(0, Math.ceil(state.expedition.o2))}s` : `${used}/${cap}`);
+    el.chipPower.classList.toggle('o2', Boolean(away));
+    el.chipPower.classList.toggle('low', Boolean(away) && state.expedition.o2 < 20);
+    el.chipPower.classList.toggle('off', !away && cap === 0);
+    const crystals = state.crystals + (away ? state.expedition.haul : 0);
+    el.chipCrystals.hidden = !(crystals > 0 || away || state.machines.shuttle);
+    set(el.crystals, 'crystals', away && state.expedition.haul ? `${state.crystals}+${state.expedition.haul}` : String(state.crystals));
 
     const obj = currentObjective(state);
     set(el.objStep, 'objStep', obj.id === 'done' ? 'COMPLETE' : `${obj.index + 1} / ${obj.total}`);

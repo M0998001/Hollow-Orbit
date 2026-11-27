@@ -20,7 +20,7 @@ syncDoors(state);
 const eng = makeEngineer(state.player);
 let selection = null;
 let lastRoom = null;
-let lastBeacon = null, deselectTimer = 0;
+let lastBeacon = null, deselectTimer = 0, lastScene = state.scene;
 let dirty = false, saveClock = 0, lastT = 0, workFx = 0, completeTimer = null;
 
 function makeEngineer(tile) {
@@ -126,9 +126,21 @@ function startWork(target) {
   eng.work = { target, t: 0, dur };
 }
 
+/** Launch or return: move the engineer to the new map and reframe the camera. Must run before persist(). */
+function syncScene() {
+  if (state.scene === lastScene) return;
+  lastScene = state.scene;
+  Object.assign(eng, makeEngineer(state.player));
+  selection = null; lastRoom = null;
+  renderer.snap();
+  if (state.scene === 'asteroid') ui.banner('Asteroid KX-7', `Oxygen ${Math.round(state.expedition.o2)} seconds`);
+  else ui.banner('Hollow Orbit', 'Launch Bay');
+}
+
 function resolve(target) {
   eng.work = null;
   const result = interact(state, target);
+  syncScene();
   handleEvents(result.events);
   handleEvents(syncDoors(state));
   ui.toast(result.message, result.ok ? 'good' : 'error');
@@ -198,9 +210,13 @@ function handleEvents(events) {
     switch (e.type) {
       case 'gain':
         if (e.drone) { renderer.fx.floater(e.at, `+${e.amount} ⬡`, '#ffd58a'); sfx.drone(); break; }
-        renderer.fx.floater(e.at, e.res === 'parts' ? `+${e.amount} ⚙︎` : `+${e.amount} ⬡`, e.res === 'parts' ? '#a9d4ff' : '#ffd58a');
-        renderer.fx.burst(e.at, e.res === 'parts' ? '#a9d4ff' : '#ffd58a', 10);
-        e.res === 'parts' ? sfx.part() : sfx.gain();
+        {
+          const look = { parts: ['⚙︎', '#a9d4ff'], crystals: ['✦', '#c9a0ff'], scrap: ['⬡', '#ffd58a'] }[e.res] || ['', '#fff'];
+          if (!e.at) break;
+          renderer.fx.floater(e.at, `+${e.amount} ${look[0]}`, look[1]);
+          renderer.fx.burst(e.at, look[1], 10);
+          e.res === 'scrap' ? sfx.gain() : sfx.part();
+        }
         break;
       case 'restore':
         renderer.fx.ring(e.at); renderer.fx.burst(e.at, '#8ff5e1', 24); renderer.fx.addShake(3);
@@ -215,6 +231,9 @@ function handleEvents(events) {
         if (DOOR_MESSAGES[e.id]) setTimeout(() => ui.toast(DOOR_MESSAGES[e.id], 'good'), 2600);
         break;
       case 'error': sfx.error(); break;
+      case 'toast': setTimeout(() => ui.toast(e.message, e.error ? 'error' : 'good'), 300); break;
+      case 'egg': renderer.fx.ring(e.at, '#c9a0ff'); renderer.fx.burst(e.at, '#d7b8ff', 30); renderer.fx.addShake(4); sfx.complete(); break;
+      case 'scene': sfx.door(); renderer.fx.addShake(5); break;
       case 'drift': renderer.fx.ring(e.at, '#ffd58a'); renderer.fx.burst(e.at, '#ffd58a', 8); break;
       case 'droneGrab': renderer.fx.burst(e.at, '#ffd58a', 6); break;
       case 'craftQueued': renderer.fx.burst(e.at, '#9ff7ff', 6); break;
@@ -275,9 +294,10 @@ function frame(t) {
   updateWork(dt);
   updateMovement(dt);
   handleEvents(tick(state, dt));
+  syncScene();
   handleEvents(syncDoors(state));
 
-  const room = roomAt(eng.tile.x, eng.tile.y);
+  const room = state.scene === 'station' ? roomAt(eng.tile.x, eng.tile.y) : null;
   if (room && room !== lastRoom) {
     if (lastRoom !== null) {
       const r = ROOMS.find(rr => rr.id === room);

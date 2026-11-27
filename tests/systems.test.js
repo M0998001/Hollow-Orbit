@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { newState, sanitize, load, save, SAVE_KEY } from '../src/state.js';
 import {
   interact, tick, syncDoors, objectiveTarget, currentObjective, powerCap, powerFree,
-  targetPos, applyOffline, describe, workTime, findDriftSpot,
+  targetPos, applyOffline, describe, workTime, findDriftSpot, maxOxygen,
 } from '../src/systems.js';
-import { pathToAdjacent, findPath, passable, liveDebris } from '../src/map.js';
+import { pathToAdjacent, findPath, passable, liveDebris, AST } from '../src/map.js';
 import { DEBRIS, MACHINES, DOORS, SPAWN, RECYCLE_INTERVAL, HOPPER_CAP, DRIFT_MAX, DRIFT_INTERVAL } from '../src/data.js';
 
 const memoryStorage = () => {
@@ -56,10 +56,13 @@ test('the full milestone can be completed by following the guidance beacon', () 
   assert.equal(currentObjective(s).id, 'done');
   assert.ok(s.flags.signal);
   assert.ok(s.droneCount >= 2);
+  assert.ok(s.flags.egg, 'recovered the egg');
+  assert.equal(s.scene, 'station');
+  assert.ok(Object.keys(s.upgrades).length >= 1, 'installed an upgrade');
   assert.equal(powerCap(s), 7);
   assert.ok(powerFree(s) >= 0);
   // A sanity check on pacing: the run should take a few minutes, not seconds or hours.
-  assert.ok(seconds > 90 && seconds < 1500, `took ${seconds.toFixed(0)}s over ${steps} steps`);
+  assert.ok(seconds > 120 && seconds < 2400, `took ${seconds.toFixed(0)}s over ${steps} steps`);
 });
 
 test('the reactor cannot be repaired without scrap, and power opens the workshop', () => {
@@ -218,4 +221,63 @@ test('paths prefer straight runs over zig-zags', () => {
   }
   assert.equal(p.length, 11);
   assert.ok(turns <= 1, `path turned ${turns} times`);
+});
+
+const onAsteroid = () => {
+  const s = newState();
+  Object.assign(s.machines, { reactor: true, shuttle: true });
+  assert.ok(interact(s, { type: 'machine', id: 'shuttle' }).ok);
+  return s;
+};
+
+test('every crystal node, the egg and the pod are reachable on the asteroid', () => {
+  const s = onAsteroid();
+  assert.equal(s.scene, 'asteroid');
+  for (const n of AST.nodes) assert.ok(pathToAdjacent(s, s.player, n), `node ${n.id}`);
+  assert.ok(pathToAdjacent(s, s.player, AST.egg), 'egg');
+  assert.ok(pathToAdjacent(s, s.player, AST.pod), 'pod');
+});
+
+test('running out of oxygen recalls the engineer and costs half the haul', () => {
+  const s = onAsteroid();
+  s.expedition.haul = 7;
+  const events = tick(s, maxOxygen(s) + 1);
+  assert.equal(s.scene, 'station');
+  assert.equal(s.crystals, 3);
+  assert.ok(events.some(e => e.type === 'toast'));
+  assert.ok(passable(s, s.player.x, s.player.y));
+});
+
+test('returning by pod keeps the whole haul and the egg', () => {
+  const s = onAsteroid();
+  interact(s, { type: 'egg', id: 'egg' });
+  interact(s, { type: 'node', id: 'n1' });
+  assert.equal(interact(s, { type: 'node', id: 'n1' }).ok, false, 'cannot mine twice');
+  interact(s, { type: 'pod', id: 'pod' });
+  assert.equal(s.crystals, 2);
+  assert.ok(s.flags.egg);
+  assert.equal(currentObjective(s).id === 'expedition', false);
+});
+
+test('a save made mid-expedition reopens on the station with the haul', () => {
+  const s = onAsteroid();
+  s.expedition.haul = 4;
+  const raw = JSON.parse(JSON.stringify(s));
+  const loaded = sanitize(raw);
+  assert.equal(loaded.scene, 'station');
+  assert.equal(loaded.crystals, 4);
+  assert.ok(passable(loaded, loaded.player.x, loaded.player.y));
+});
+
+test('upgrades are bought in order and change the tuning', () => {
+  const s = newState();
+  s.machines.lab = true; s.crystals = 20;
+  assert.ok(interact(s, { type: 'machine', id: 'lab' }).ok);
+  assert.ok(s.upgrades.tanks);
+  assert.equal(maxOxygen(s), 115);
+  assert.ok(interact(s, { type: 'machine', id: 'lab' }).ok);
+  assert.ok(s.upgrades.thrusters);
+  assert.equal(s.crystals, 10);
+  assert.equal(interact(s, { type: 'machine', id: 'lab' }).ok, true);
+  assert.equal(s.crystals, 2);
 });

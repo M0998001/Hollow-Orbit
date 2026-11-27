@@ -6,6 +6,15 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Milestone 0.5: The First Expedition
+
+After your second drone, the **Launch Bay** opens south of the Cargo Hold. Restore the **Survey Shuttle** to fly to asteroid KX-7, where the signal is coming from.
+
+- **Oxygen is limited** (75 seconds to start). The O₂ counter replaces the power counter while you're out.
+- **Mine crystals ✦**, find the **source of the signal**, and get back to the **landing pod**. Crystals only count once you're back aboard. If your oxygen runs out, the autopilot drags you home and you keep only half your haul.
+- Spend crystals at the **Research Bench** on upgrades: **Oxygen tanks** (+40s), **Drone thrusters** (60% faster drones) and a **Recycler compressor** (twice as fast, and holds 16).
+- The crystals grow back, so you can fly as many expeditions as you like.
+
 ## Milestone 0.4: Maintenance Drones
 
 Finishing the comms array unseals the **Drone Bay**. Restore the **Drone Dock** to wake your first drone, then build up to three. Drones fly out on their own to salvage debris and empty the recycler, then bring the scrap home. Space junk now keeps **drifting into the station**, so there's always something to collect. It never lands where it would block a door or a path.
@@ -34,7 +43,7 @@ Progress saves automatically on the device. To reset, use **☰ → Restart stat
 | 0.2 | ✅ Engineer movement and touch controls |
 | 0.3 | ✅ Multi-room station, power budget, recycler, fabricator, story intro and ending |
 | 0.4 | ✅ Maintenance drones, drifting junk, redesigned engineer |
-| 0.5 | First asteroid expedition, following the signal |
+| 0.5 | ✅ Asteroid expedition, oxygen, crystals, research upgrades |
 | 0.6 | Tower defense prototype |
 | 0.7 | Alien egg hatching and companion abilities |
 

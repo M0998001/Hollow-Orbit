@@ -1,7 +1,7 @@
 // Canvas renderer: isometric station, lighting, effects and hit testing.
 import { MAP_W, MAP_H, ROOMS, DOORS, MACHINES, HOPPER_CAP, CRAFT_TIME } from './data.js';
-import { tileAt, roomAt, doorAt, isDoorOpen, liveDebris, FLOOR, WALL, DOOR } from './map.js';
-import { isRestored, roomLit, roomAccessible, powerCap, targetPos } from './systems.js';
+import { tileAt, roomAt, doorAt, isDoorOpen, liveDebris, FLOOR, WALL, DOOR, AST, AST_W, AST_H, astTileAt } from './map.js';
+import { isRestored, roomLit, roomAccessible, powerCap, targetPos, hopperCap } from './systems.js';
 
 export const TW = 64, TH = 32;
 const WALL_H = 26, SHORT_WALL_H = 7;
@@ -273,7 +273,7 @@ export function createRenderer(canvas) {
     // hopper
     poly([[p.x - 15, p.y - 22], [p.x + 15, p.y - 22], [p.x + 10, p.y - 36], [p.x - 10, p.y - 36]], on ? '#6b8396' : '#4a5566', '#0007');
     if (on && state.hopper > 0) {
-      const f = state.hopper / HOPPER_CAP;
+      const f = Math.min(1, state.hopper / hopperCap(state));
       poly([[p.x - 9, p.y - 34], [p.x + 9, p.y - 34], [p.x + 9 - 2 * (1 - f), p.y - 34 + 10 * f], [p.x - 9 + 2 * (1 - f), p.y - 34 + 10 * f]], '#ffd38a');
     }
     // gear
@@ -283,7 +283,7 @@ export function createRenderer(canvas) {
     ellipse(0, 0, 5.5, 5.5, on ? '#9fb7c7' : '#5a6474');
     ctx.restore();
     statusLight(p.x + 12, p.y - 12, on, t);
-    if (on && state.hopper > 0) badge(p.x, p.y - 50, `⬡ ${state.hopper}`, state.hopper >= HOPPER_CAP ? '#ffcf7a' : '#ffe6b8');
+    if (on && state.hopper > 0) badge(p.x, p.y - 50, `⬡ ${state.hopper}`, state.hopper >= hopperCap(state) ? '#ffcf7a' : '#ffe6b8');
   }
 
   function drawFabricator(state, m, t) {
@@ -652,6 +652,7 @@ export function createRenderer(canvas) {
 
     updateEffects(dt);
     drawBackground(t);
+    if (state.scene === 'asteroid') { drawAsteroidScene(f, pp); return; }
 
     const a = anchor();
     const sx = shake ? (Math.random() - 0.5) * shake : 0, sy = shake ? (Math.random() - 0.5) * shake : 0;
@@ -670,10 +671,11 @@ export function createRenderer(canvas) {
     }
     for (const d of liveDebris(state)) list.push({ d: d.x + d.y, fn: () => drawDebris(d, t) });
     (state.drones || []).forEach((dr, i) => list.push({ d: dr.x + dr.y + 0.6, fn: () => drawDrone(dr, t, i) }));
-    const drawers = { reactor: () => drawReactor(state, t), recycler: m => drawRecycler(state, m, t), fabricator: m => drawFabricator(state, m, t), locker: m => drawLocker(state, m, t), solar: m => drawSolarConsole(state, m, t), comms: m => drawComms(state, m, t), dock: m => drawDock(state, m, t) };
+    const drawers = { reactor: () => drawReactor(state, t), recycler: m => drawRecycler(state, m, t), fabricator: m => drawFabricator(state, m, t), locker: m => drawLocker(state, m, t), solar: m => drawSolarConsole(state, m, t), comms: m => drawComms(state, m, t), dock: m => drawDock(state, m, t), shuttle: m => drawShuttle(state, m, t), lab: m => drawLab(state, m, t) };
     for (const m of MACHINES) list.push({ d: m.x + m.y, fn: () => drawers[m.kind](m) });
     list.push({ d: 27, fn: () => drawSolarPanels(state, t) });
     if (!isRestored(state, 'dock')) list.push({ d: 23.5, fn: () => drawDormantDrones(t) });
+    if (state.flags.egg) list.push({ d: 21, fn: () => drawEgg(project(5, 16), t, true) });
     list.push({ d: eng.x + eng.y + 0.05, fn: () => drawEngineer(eng, t) });
     list.sort((p, q) => p.d - q.d);
     for (const item of list) item.fn();
@@ -704,9 +706,15 @@ export function createRenderer(canvas) {
       const p = project(pos.x, pos.y);
       if (Math.abs(w.x - p.x) < half && w.y > p.y - up && w.y < p.y + 14) candidates.push({ target, d: pos.x + pos.y });
     };
+    if (state.scene === 'asteroid') {
+      for (const n of AST.nodes) if (!state.expedition?.mined.includes(n.id)) test(n, { type: 'node', id: n.id }, 40);
+      test(AST.egg, { type: 'egg', id: 'egg' }, 50);
+      test(AST.pod, { type: 'pod', id: 'pod' }, 56, 30);
+    } else {
     for (const d of liveDebris(state)) test(d, { type: 'debris', id: d.id }, d.big ? 40 : 30);
     for (const m of MACHINES) test(m, { type: 'machine', id: m.id }, m.kind === 'comms' ? 64 : 52);
     for (const d of DOORS) if (!isDoorOpen(state, d)) test(d, { type: 'door', id: d.id }, 34, 30);
+    }
     if (candidates.length) {
       candidates.sort((a, b) => b.d - a.d);
       return { target: candidates[0].target };
@@ -715,11 +723,128 @@ export function createRenderer(canvas) {
     return { tile: { x: Math.round(tile.x), y: Math.round(tile.y) } };
   }
 
+  // ---------- Hangar machines ----------
+  function drawShuttle(state, m, t) {
+    const on = isRestored(state, m.id);
+    const p = project(m.x, m.y);
+    diamond(p.x, p.y, TW * 1.1, TH * 1.1, '#1d2a3c', '#ffcf6e66', 1.5);
+    if (state.scene === 'asteroid') return; // it's away on the asteroid
+    drawCapsule(p.x, p.y, on, t, 1);
+  }
+  /** The shuttle / landing pod: a stubby capsule on landing legs. */
+  function drawCapsule(x, y, on, t, scale) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale);
+    ellipse(0, 4, 30, 12, '#03081299');
+    for (const [lx, ly] of [[-18, 2], [18, 2], [0, 9]]) line(lx * 0.6, -14, lx, ly, '#8ea6ba', 2.5);
+    const g = ctx.createLinearGradient(-20, -50, 20, -10);
+    g.addColorStop(0, '#f2f6fa'); g.addColorStop(1, '#8fa3b6');
+    ctx.beginPath(); ctx.moveTo(-20, -14); ctx.quadraticCurveTo(-22, -50, 0, -60); ctx.quadraticCurveTo(22, -50, 20, -14); ctx.closePath();
+    ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = '#1b2738'; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.fillStyle = '#f0a24a'; ctx.fillRect(-20, -22, 40, 4);
+    ellipse(0, -40, 8, 7, on ? '#2bc3b0' : '#30394a', '#1b2738', 1.2);
+    if (on) { ellipse(-2, -42, 3, 2, '#d8fff6'); glow('#ffb35c', 14, () => ellipse(0, -12, 9, 3, '#ffcf8a')); }
+    statusLight(13, -30, on, t);
+    ctx.restore();
+  }
+  function drawLab(state, m, t) {
+    const on = isRestored(state, m.id);
+    const p = project(m.x, m.y);
+    ellipse(p.x, p.y + 3, 24, 10, '#03081299');
+    box(p.x, p.y, 42, 18, '#55708a', '#2e4258', '#24344a', '#0007');
+    poly([[p.x + 2, p.y - 20], [p.x + 16, p.y - 27], [p.x + 16, p.y - 41], [p.x + 2, p.y - 34]], on ? '#2a4f8a' : '#2f2a3c', '#0009');
+    if (on && state.crystals > 0) glow('#c08bff', 12, () => drawCrystal(p.x - 8, p.y - 18, 0.45, '#b98cff'));
+    statusLight(p.x - 12, p.y - 10, on, t);
+  }
+
+  // ---------- Asteroid ----------
+  const rockHash = (x, y) => ((x * 73856093) ^ (y * 19349663)) >>> 0;
+  function drawCrystal(x, y, s, color = '#a77bff') {
+    ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+    const shards = [[-10, 0, 7, 30, -0.25], [0, 2, 9, 42, 0.05], [11, 0, 7, 26, 0.3]];
+    for (const [sx, sy, w, h, rot] of shards) {
+      ctx.save(); ctx.translate(sx, sy); ctx.rotate(rot);
+      poly([[0, 0], [-w / 2, -h * 0.25], [0, -h], [w / 2, -h * 0.25]], color, '#ffffffaa', 1);
+      poly([[0, 0], [0, -h], [w / 2, -h * 0.25]], '#ffffff33');
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+  function drawEgg(p, t, onStation = false) {
+    const pulse = 0.5 + 0.5 * Math.sin(t * 0.004);
+    if (!onStation) box(p.x, p.y, 40, 14, '#6e5a7d', '#4a3d58', '#3b3047', '#0006');
+    const baseY = onStation ? p.y - 2 : p.y - 14;
+    const halo = ctx.createRadialGradient(p.x, baseY - 16, 2, p.x, baseY - 16, 46);
+    halo.addColorStop(0, `rgba(190,140,255,${0.35 + pulse * 0.25})`); halo.addColorStop(1, 'rgba(190,140,255,0)');
+    ctx.fillStyle = halo; ctx.fillRect(p.x - 50, baseY - 66, 100, 100);
+    const g = ctx.createRadialGradient(p.x - 4, baseY - 22, 2, p.x, baseY - 14, 18);
+    g.addColorStop(0, '#fff4ff'); g.addColorStop(0.5, '#d7b8ff'); g.addColorStop(1, '#7a52b8');
+    ctx.beginPath(); ctx.ellipse(p.x, baseY - 14, 10, 14, 0, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill();
+    ctx.strokeStyle = '#3d2a5c'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.globalAlpha = 0.4 + pulse * 0.5;
+    line(p.x - 4, baseY - 20, p.x + 2, baseY - 12, '#f7e8ff', 1.4); line(p.x + 2, baseY - 12, p.x - 1, baseY - 6, '#f7e8ff', 1.4);
+    ctx.globalAlpha = 1;
+  }
+  function drawAsteroidScene(f, pp) {
+    const { state, eng, t } = f;
+    const a = anchor();
+    const sx = shake ? (Math.random() - 0.5) * shake : 0, sy = shake ? (Math.random() - 0.5) * shake : 0;
+    ctx.setTransform(zoom, 0, 0, zoom, a.x - cam.x * zoom + sx * dpr, a.y - cam.y * zoom + sy * dpr);
+    // Ground: rock tiles, with a cliff face wherever the edge drops into space
+    for (let sum = 0; sum < AST_W + AST_H; sum++) for (let y = 0; y < AST_H; y++) {
+      const x = sum - y;
+      if (astTileAt(x, y) !== FLOOR) continue;
+      const p = project(x, y), h = rockHash(x, y);
+      const shade = (h % 5) / 40;
+      const edgeL = astTileAt(x, y + 1) !== FLOOR, edgeR = astTileAt(x + 1, y) !== FLOOR;
+      if (edgeL) poly([[p.x - TW / 2, p.y], [p.x, p.y + TH / 2], [p.x, p.y + TH / 2 + 26], [p.x - TW / 2, p.y + 18]], '#2b2433', '#00000055');
+      if (edgeR) poly([[p.x, p.y + TH / 2], [p.x + TW / 2, p.y], [p.x + TW / 2, p.y + 18], [p.x, p.y + TH / 2 + 26]], '#211b29', '#00000055');
+      diamond(p.x, p.y, TW, TH, mix('#5a4e60', '#7b6c7d', shade * 4), '#3e3446', 1);
+      if (h % 3 === 0) ellipse(p.x + (h % 11) - 5, p.y + (h % 5) - 2, 7, 3.2, '#4a3f50', '#8a7a8a55', 1);
+      if (h % 7 === 0) ellipse(p.x - 10, p.y + 3, 2, 1, '#9a8a9a');
+    }
+    if (f.selection) drawSelection(f.selection, t, state);
+    drawRoute(eng, t);
+    const list = [];
+    for (const b of AST.boulders) list.push({ d: b.x + b.y, fn: () => {
+      const p = project(b.x, b.y), h = rockHash(b.x, b.y);
+      ellipse(p.x, p.y + 4, 28, 11, '#0006');
+      poly([[p.x - 26, p.y], [p.x - 18, p.y - 26 - h % 8], [p.x + 2, p.y - 36], [p.x + 22, p.y - 22], [p.x + 26, p.y], [p.x + 4, p.y + 12]], '#6b5d6e', '#3a3040', 1.5);
+      poly([[p.x + 2, p.y - 36], [p.x + 22, p.y - 22], [p.x + 26, p.y], [p.x + 4, p.y + 12]], '#00000033');
+    } });
+    for (const n of AST.nodes) list.push({ d: n.x + n.y, fn: () => {
+      const p = project(n.x, n.y);
+      if (state.expedition?.mined.includes(n.id)) { ellipse(p.x, p.y, 14, 6, '#3d3346', '#8a6fb055', 1); return; }
+      ellipse(p.x, p.y + 4, 20, 8, '#0006');
+      glow('#b98cff', 14 + 6 * Math.sin(t * 0.004 + n.x), () => drawCrystal(p.x, p.y, 0.8));
+    } });
+    list.push({ d: AST.egg.x + AST.egg.y, fn: () => {
+      const p = project(AST.egg.x, AST.egg.y);
+      if (state.flags.egg) box(p.x, p.y, 40, 14, '#6e5a7d', '#4a3d58', '#3b3047', '#0006');
+      else drawEgg(p, t);
+    } });
+    list.push({ d: AST.pod.x + AST.pod.y, fn: () => { const p = project(AST.pod.x, AST.pod.y); drawCapsule(p.x, p.y, true, t, 1); } });
+    list.push({ d: eng.x + eng.y + 0.05, fn: () => drawEngineer(eng, t) });
+    list.sort((p, q) => p.d - q.d);
+    for (const item of list) item.fn();
+    if (f.beacon) drawBeacon(targetPos(f.beacon, state), t);
+    drawEffects();
+    // Low-oxygen warning: a red pulse at the screen edges
+    const o2 = state.expedition?.o2 ?? 99;
+    if (o2 < 20) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const k2 = (0.25 + 0.25 * Math.sin(t * 0.01)) * (1 - o2 / 20 * 0.6);
+      const g = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.35, cw / 2, ch / 2, Math.max(cw, ch) * 0.75);
+      g.addColorStop(0, 'rgba(255,40,40,0)'); g.addColorStop(1, `rgba(255,40,40,${k2})`);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
+    }
+    if (f.beacon) drawOffscreenArrow(targetPos(f.beacon, state), t);
+  }
+
   /** Client (CSS px) position of a tile, used by automated tests. */
   function toClient(x, y) {
     const p = project(x, y), s = worldToScreen(p.x, p.y), r = canvas.getBoundingClientRect();
     return { x: r.left + s.x / dpr, y: r.top + s.y / dpr };
   }
 
-  return { resize, draw, pick, toClient, fx: { burst, floater, ring, spark, addShake } };
+  return { resize, draw, pick, toClient, snap: () => { cam.ready = false; }, fx: { burst, floater, ring, spark, addShake } };
 }

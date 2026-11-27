@@ -13,19 +13,20 @@
   <link rel="apple-touch-icon" href="icons/icon-180.png" />
   <link rel="icon" href="icons/icon-192.png" />
   <title>Hollow Orbit</title>
-  <link rel="stylesheet" href="css/style.css?v=042" />
-  <script type="module" src="src/main.js?v=042"></script>
+  <link rel="stylesheet" href="css/style.css?v=050" />
+  <script type="module" src="src/main.js?v=050"></script>
 </head>
 <body>
   <canvas id="game" aria-label="Station deck. Tap the floor to walk; tap debris, machines or doors to interact." tabindex="0"></canvas>
 
   <div class="hud">
     <header class="topbar" id="topbar">
-      <div class="brand">HOLLOW <b>ORBIT</b><small>0.4</small></div>
+      <div class="brand">HOLLOW <b>ORBIT</b><small>0.5</small></div>
       <div class="resources">
         <div class="chip" id="chipScrap" title="Scrap"><i>⬡</i><b id="scrap">0</b></div>
         <div class="chip" id="chipParts" title="Parts"><i>⚙︎</i><b id="parts">0</b></div>
-        <div class="chip power" id="chipPower" title="Power in use / available"><i>⚡︎</i><b id="power">0/0</b></div>
+        <div class="chip crystals" id="chipCrystals" title="Crystals" hidden><i>✦</i><b id="crystals">0</b></div>
+        <div class="chip power" id="chipPower" title="Power in use / available"><i id="powerIcon">⚡︎</i><b id="power">0/0</b></div>
       </div>
       <button class="icon-btn" id="menuBtn" type="button" aria-label="Menu">☰</button>
     </header>

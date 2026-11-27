@@ -16,6 +16,7 @@ export const ROOMS = [
   { id: 'solar',    name: 'Solar Gallery', x: 14, y: 7,  w: 5, h: 6 },
   { id: 'comms',    name: 'Comms Deck',    x: 14, y: 1,  w: 5, h: 5 },
   { id: 'drones',   name: 'Drone Bay',     x: 7,  y: 14, w: 6, h: 3 },
+  { id: 'hangar',   name: 'Launch Bay',    x: 1,  y: 14, w: 5, h: 3 },
 ];
 
 // Door lock types:
@@ -30,6 +31,7 @@ export const DOORS = [
   { id: 'solar',    x: 13, y: 10, rooms: ['core', 'solar'],    lock: { type: 'repair', cost: { parts: 1 } } },
   { id: 'comms',    x: 16, y: 6,  rooms: ['solar', 'comms'],   lock: { type: 'flag', flag: 'solarOnline' } },
   { id: 'drones',   x: 10, y: 13, rooms: ['core', 'drones'],   lock: { type: 'flag', flag: 'signal' } },
+  { id: 'hangar',   x: 2,  y: 13, rooms: ['cargo', 'hangar'],  lock: { type: 'flag', flag: 'fleet' } },
 ];
 
 // Machines block their tile and are used from an adjacent tile.
@@ -81,7 +83,45 @@ export const MACHINES = [
     desc: 'Charging cradles for the station\'s maintenance drones. They stir whenever the signal pulses.',
     doneDesc: 'Drones fly out on their own to salvage debris and empty the recycler, then bring the scrap back here.',
   },
+  {
+    id: 'shuttle', kind: 'shuttle', name: 'Survey Shuttle', room: 'hangar', x: 3, y: 15,
+    cost: { parts: 4, scrap: 10 }, power: 1, verb: 'Restore shuttle',
+    desc: 'A two-seat survey shuttle with cracked thrusters. It has just enough range to reach the asteroid the signal is coming from.',
+    doneDesc: 'Fuelled and ready. Each trip gives you limited oxygen, so get back to the pod before it runs out.',
+  },
+  {
+    id: 'lab', kind: 'lab', name: 'Research Bench', room: 'hangar', x: 5, y: 14,
+    cost: { scrap: 6 }, verb: 'Restore bench',
+    desc: 'A cluttered research bench. With alien crystals, it could improve the station\'s systems.',
+    doneDesc: 'Spend crystals from the asteroid to upgrade the station.',
+  },
 ];
+
+// Research Bench upgrades, bought in this order with crystals.
+export const UPGRADES = [
+  { id: 'tanks',      name: 'Oxygen tanks',        desc: '+40 seconds of oxygen on every expedition.', cost: { crystals: 4 } },
+  { id: 'thrusters',  name: 'Drone thrusters',     desc: 'Drones fly 60% faster.',                      cost: { crystals: 6 } },
+  { id: 'compressor', name: 'Recycler compressor', desc: 'The recycler works twice as fast and holds 16 scrap.', cost: { crystals: 8 } },
+];
+
+// ---------- The asteroid (milestone 0.5) ----------
+// '.' rock floor, 'R' boulder, 'C' crystal node, 'E' the signal source, 'P' landing pod, ' ' space.
+export const ASTEROID_MAP = [
+  '      ......        ',
+  '    ...C.......     ',
+  '   ...RR.....C..    ',
+  '  ..P......R.....   ',
+  '  .......C...R....  ',
+  '   ..R.......C....  ',
+  '   ....C....RR....  ',
+  '    ..RR.......E..  ',
+  '     ...C.......    ',
+  '      ......C..     ',
+  '        .....       ',
+];
+export const CRYSTALS_PER_NODE = 2;
+export const BASE_OXYGEN = 75;       // seconds per expedition
+export const LOW_OXYGEN = 25;        // the beacon points home below this
 
 export const DEBRIS = [
   // Reactor Core — enough for the first repair
@@ -141,5 +181,8 @@ export const OBJECTIVES = [
   { id: 'comms',      title: 'Restore long-range comms',     detail: 'Costs 3 parts and 6 scrap, and draws 3 power. Check your power budget.' },
   { id: 'dock',       title: 'Wake the drones',              detail: 'The signal unsealed the Drone Bay, south of the reactor. Restoring the dock costs 2 parts and 6 scrap.' },
   { id: 'fleet',      title: 'Build a second drone',         detail: 'Tap the dock to build another drone for 2 parts and 4 scrap. Drones salvage and haul on their own.' },
-  { id: 'done',       title: 'Prepare for the expedition',   detail: 'Junk keeps drifting in, and your drones keep hauling. The asteroid expedition arrives in milestone 0.5.' },
+  { id: 'shuttle',    title: 'Restore the survey shuttle',   detail: 'The Launch Bay, south of the Cargo Hold, is open now. Restoring the shuttle costs 4 parts and 10 scrap.' },
+  { id: 'expedition', title: 'Follow the signal',            detail: 'Fly to the asteroid and find what\'s sending the signal. Watch your oxygen and get back to the pod in time.' },
+  { id: 'research',   title: 'Install your first upgrade',   detail: 'Restore the Research Bench in the Launch Bay, then spend asteroid crystals on an upgrade.' },
+  { id: 'done',       title: 'The egg is warm',              detail: 'Something inside it is moving. Keep flying expeditions for crystals. Hatching comes in a future milestone.' },
 ];
