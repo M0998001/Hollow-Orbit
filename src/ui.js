@@ -34,6 +34,15 @@ export function createUI(handlers) {
   $('introStart').addEventListener('click', () => { el.intro.hidden = true; handlers.onIntroClosed(); });
   $('completeClose').addEventListener('click', () => { el.complete.hidden = true; });
   $('hatchClose').addEventListener('click', () => { $('hatch').hidden = true; });
+  // Ending: the choice, then an epilogue for the chosen path.
+  for (const choice of ['home', 'stay']) {
+    $(choice === 'home' ? 'endHome' : 'endStay').addEventListener('click', () => {
+      if (!handlers.onEnding(choice)) return;
+      $('endingChoose').hidden = true;
+      $(choice === 'home' ? 'endingHome' : 'endingStay').hidden = false;
+    });
+  }
+  $('endingClose').addEventListener('click', () => { $('ending').hidden = true; });
   el.objective.addEventListener('click', () => { el.objective.classList.toggle('collapsed'); handlers.onLayout(); });
 
   function disarmRestart() {
@@ -134,7 +143,11 @@ export function createUI(handlers) {
     showIntro() { el.intro.hidden = false; },
     showComplete() { el.complete.hidden = false; },
     showHatch() { $('hatch').hidden = false; },
-    modalOpen() { return !el.intro.hidden || !el.menu.hidden || !el.complete.hidden || !$('hatch').hidden; },
+    showEnding() {
+      $('endingChoose').hidden = false; $('endingHome').hidden = true; $('endingStay').hidden = true;
+      $('ending').hidden = false;
+    },
+    modalOpen() { return !el.intro.hidden || !el.menu.hidden || !el.complete.hidden || !$('hatch').hidden || !$('ending').hidden; },
     resetCache() { last = {}; lastObjective = null; },
   };
 }

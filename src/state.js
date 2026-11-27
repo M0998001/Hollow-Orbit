@@ -2,9 +2,9 @@
 import { SPAWN, DEBRIS, MACHINES, DOORS, UPGRADES, EGG_SHIELD } from './data.js';
 import { passable, tileAt, roomAt, machineAt, FLOOR } from './map.js';
 
-export const SAVE_KEY = 'hollow-orbit-save-v7';
-export const STATE_VERSION = 7;
-const OLD_KEYS = ['hollow-orbit-save-v6', 'hollow-orbit-save-v5', 'hollow-orbit-save-v4', 'hollow-orbit-save-v3']; // older saves are upgraded in place
+export const SAVE_KEY = 'hollow-orbit-save-v8';
+export const STATE_VERSION = 8;
+const OLD_KEYS = ['hollow-orbit-save-v7', 'hollow-orbit-save-v6', 'hollow-orbit-save-v5', 'hollow-orbit-save-v4', 'hollow-orbit-save-v3']; // older saves are upgraded in place
 
 export function newState(now = Date.now()) {
   return {
@@ -23,6 +23,8 @@ export function newState(now = Date.now()) {
     eggShield: EGG_SHIELD,
     eggWarmth: 0,         // feedings given to the egg (hatches at HATCH_FEEDS)
     lumenCool: 0,
+    courierStage: 0,      // M-12 repairs completed (0-3)
+    ending: null,         // 'home' | 'stay' once chosen
     swarm: null,          // the active swarm (runtime only; not saved)
     cleared: [],          // debris ids already salvaged
     doors: {},            // door id -> true once opened
@@ -50,7 +52,7 @@ const nonNegInt = (v, fallback = 0) => (Number.isFinite(v) && v >= 0 ? Math.floo
 /** Validates untrusted saved data and fills in anything missing. */
 export function sanitize(raw, now = Date.now()) {
   const s = newState(now);
-  if (!raw || typeof raw !== 'object' || ![3, 4, 5, 6, STATE_VERSION].includes(raw.version)) return s;
+  if (!raw || typeof raw !== 'object' || ![3, 4, 5, 6, 7, STATE_VERSION].includes(raw.version)) return s;
   s.scrap = nonNegInt(raw.scrap);
   s.parts = nonNegInt(raw.parts);
   s.crystals = nonNegInt(raw.crystals);
@@ -76,6 +78,8 @@ export function sanitize(raw, now = Date.now()) {
     for (const m of MACHINES) if (m.kind === 'pad' && raw.turretLevels[m.id] === 2) s.turretLevels[m.id] = 2;
   }
   s.eggWarmth = Math.min(3, nonNegInt(raw.eggWarmth));
+  s.courierStage = Math.min(3, nonNegInt(raw.courierStage));
+  s.ending = s.courierStage === 3 && ['home', 'stay'].includes(raw.ending) ? raw.ending : null;
   s.swarmCount = Math.min(99, nonNegInt(raw.swarmCount));
   s.swarmsCleared = Math.min(s.swarmCount, nonNegInt(raw.swarmsCleared));
   s.eggShield = Math.min(EGG_SHIELD, Math.max(1, nonNegInt(raw.eggShield, EGG_SHIELD)));

@@ -17,6 +17,7 @@ export const ROOMS = [
   { id: 'comms',    name: 'Comms Deck',    x: 14, y: 1,  w: 5, h: 5 },
   { id: 'drones',   name: 'Drone Bay',     x: 7,  y: 14, w: 6, h: 3 },
   { id: 'hangar',   name: 'Launch Bay',    x: 1,  y: 14, w: 5, h: 3 },
+  { id: 'port',     name: 'Access Port',   x: 1,  y: 1,  w: 5, h: 5 },
 ];
 
 // Door lock types:
@@ -32,6 +33,7 @@ export const DOORS = [
   { id: 'comms',    x: 16, y: 6,  rooms: ['solar', 'comms'],   lock: { type: 'flag', flag: 'solarOnline' } },
   { id: 'drones',   x: 10, y: 13, rooms: ['core', 'drones'],   lock: { type: 'flag', flag: 'signal' } },
   { id: 'hangar',   x: 2,  y: 13, rooms: ['cargo', 'hangar'],  lock: { type: 'flag', flag: 'fleet' } },
+  { id: 'port',     x: 3,  y: 6,  rooms: ['cargo', 'port'],    lock: { type: 'flag', flag: 'lumenTrip' } },
 ];
 
 // Machines block their tile and are used from an adjacent tile.
@@ -95,6 +97,12 @@ export const MACHINES = [
     desc: 'A cluttered research bench. With alien crystals, it could improve the station\'s systems.',
     doneDesc: 'Spend crystals from the asteroid to upgrade the station.',
   },
+  {
+    id: 'courier', kind: 'courier', name: 'M-12 Courier', room: 'port', x: 3, y: 3,
+    cost: {}, verb: 'Repair courier',
+    desc: 'Your personal courier, wedged into the emergency access port where it crash-landed. Scorched, but not beyond saving.',
+    doneDesc: 'Flight-ready. The nav core glows violet with attuned KX-7 crystal.',
+  },
   // Turret pads (milestone 0.6) appear once the mites arrive. `requires` hides them until that flag is set.
   { id: 'p1', kind: 'pad', name: 'Turret pad', room: 'core', x: 12, y: 11, cost: { parts: 2, scrap: 4 }, requires: 'mites', verb: 'Build arc turret',
     desc: 'A reinforced mounting pad on the mites\' route through the Reactor Core.', doneDesc: 'An arc turret. It zaps any mite that comes within range.' },
@@ -156,6 +164,14 @@ export const LUMEN_COOLDOWN = 1.2;         // seconds between pulses
 export const LUMEN_DAMAGE = 1;
 export const LUMEN_CRYSTAL_BONUS = 1;      // extra crystals per outcrop with Lumen along
 
+// ---------- The way home (milestone 0.8) ----------
+// The M-12 is repaired in order. Each stage is one confirmed action at the courier.
+export const COURIER_STAGES = [
+  { id: 'hull',  name: 'Hull plating',    desc: 'Patch the torn pressure hull with salvaged plate.',                   cost: { scrap: 20, parts: 4 } },
+  { id: 'drive', name: 'Fusion drive',    desc: 'Rebuild the drive and prime it with crystal fuel.',                     cost: { parts: 6, crystals: 8 } },
+  { id: 'nav',   name: 'Navigation core', desc: 'Lumen attunes a lattice of KX-7 crystal into a working nav core.',     cost: { crystals: 12 } },
+];
+
 export const DEBRIS = [
   // Reactor Core — enough for the first repair
   { id: 'c1', x: 7,  y: 7,  scrap: 2 },
@@ -177,6 +193,9 @@ export const DEBRIS = [
   { id: 's1', x: 14, y: 8,  scrap: 3 },
   { id: 's2', x: 17, y: 12, scrap: 3, big: true },
   { id: 's3', x: 15, y: 11, scrap: 2 },
+  // Access Port (milestone 0.8): wreckage from your own crash
+  { id: 'a1', x: 1, y: 1, scrap: 3 },
+  { id: 'a2', x: 5, y: 2, scrap: 4, big: true },
   // Comms Deck
   { id: 'm1', x: 14, y: 4, scrap: 2 },
   { id: 'm2', x: 18, y: 1, scrap: 2 },
@@ -221,5 +240,7 @@ export const OBJECTIVES = [
   { id: 'swarms',     title: 'Survive three swarms',         detail: 'Mites crawl in through a hull breach in the Solar Gallery. Add turrets, or upgrade them with crystals, to keep the egg\'s shield up.' },
   { id: 'hatch',      title: 'Hatch the egg',                detail: 'The egg is cracking. Feed it crystals at its cradle in the Launch Bay: 3 crystals, three times.' },
   { id: 'bond',       title: 'Take Lumen to KX-7',           detail: 'Lumen resonates with the crystals there, so every outcrop yields one extra. Bring back a haul together.' },
-  { id: 'done',       title: 'Two of you now',               detail: 'Lumen follows you everywhere and zaps mites near you during swarms. More of the story is coming.' },
+  { id: 'courier',    title: 'Repair your courier',          detail: 'Lumen\'s hum released the sealed Access Port, north of the Cargo Hold. Your crashed M-12 is inside. It needs three repairs before it can fly.' },
+  { id: 'decide',     title: 'Home, or here?',               detail: 'The M-12 is flight-ready. Make your choice at the courier: fly home, or stay with Hollow Orbit.' },
+  { id: 'done',       title: 'Hollow Orbit endures',         detail: 'Thanks for playing this far! The station keeps running, and new chapters are on the way.' },
 ];

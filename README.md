@@ -14,6 +14,13 @@ All station walls are now 58 pixels tall in world-space art units, with 66-pixel
 
 Two solar wings are now physically attached to the outer hull of the Comms Deck and Solar Gallery. Bolted mounting saddles, triangulated support trusses, cable runs, rotary joints and central spines connect the segmented photovoltaic leaves to the station. Damaged arrays remain partly folded with cracked cells; restoring the existing solar console deploys both wings and adds a subtle cell sheen. The wings are decorative and do not alter the map, collision, energy costs or save format.
 
+## Milestone 0.8: The Way Home
+
+After your first trip to KX-7 with Lumen, its hum releases the sealed **Access Port**, north of the Cargo Hold. Your crashed **M-12 courier** is inside, the same ship from the opening.
+
+- Repair it in three confirmed stages: **hull plating** (20 scrap, 4 parts), **fusion drive** (6 parts, 8 crystals), and a **navigation core** that Lumen attunes (12 crystals).
+- Once it's flight-ready, **choose: fly home, or stay** with Hollow Orbit. Each choice has its own epilogue. Either way, the station and your save keep running.
+
 ## Milestone 0.7: Lumen
 
 After three swarms, the egg starts cracking. **Feed it crystals** at its cradle in the Launch Bay (3 crystals, three times). It hatches into **Lumen**, a small luminous creature that stays by your side.
@@ -99,6 +106,7 @@ Progress saves automatically on the device. To reset, use **☰ → Restart stat
 | 0.5 | ✅ Asteroid expedition, oxygen, crystals, research upgrades |
 | 0.6 | ✅ Tower defense: mite swarms, arc turrets, egg shield |
 | 0.7 | ✅ Egg hatching and Lumen, the companion: swarm pulse, crystal resonance |
+| 0.8 | ✅ The Access Port, M-12 courier repairs and the home-or-stay ending |
 
 ## Development
 

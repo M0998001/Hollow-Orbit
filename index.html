@@ -13,15 +13,15 @@
   <link rel="apple-touch-icon" href="icons/icon-180.png" />
   <link rel="icon" href="icons/icon-192.png" />
   <title>Hollow Orbit</title>
-  <link rel="stylesheet" href="css/style.css?v=072" />
-  <script type="module" src="src/main.js?v=072"></script>
+  <link rel="stylesheet" href="css/style.css?v=080" />
+  <script type="module" src="src/main.js?v=080"></script>
 </head>
 <body>
   <canvas id="game" aria-label="Station deck. Tap the floor to walk; tap debris, machines or doors to interact." tabindex="0"></canvas>
 
   <div class="hud">
     <header class="topbar" id="topbar">
-      <div class="brand">HOLLOW <b>ORBIT</b><small>0.7.2</small></div>
+      <div class="brand">HOLLOW <b>ORBIT</b><small>0.8</small></div>
       <div class="resources">
         <div class="chip" id="chipScrap" title="Scrap"><i>⬡</i><b id="scrap">0</b></div>
         <div class="chip" id="chipParts" title="Parts"><i>⚙︎</i><b id="parts">0</b></div>
@@ -127,6 +127,31 @@
       <p>It hums at the same frequency as the KX-7 crystals. When mites come close, the hum turns into a sharp pulse.</p>
       <p class="muted">Lumen follows you everywhere. During swarms it zaps mites near you. On KX-7, every crystal outcrop yields +1.</p>
       <button class="action big" id="hatchClose" type="button">Welcome aboard</button>
+    </div>
+  </div>
+  <div class="sheet" id="ending" hidden>
+    <div class="sheet-card story">
+      <div class="kicker">ACCESS PORT · M-12 PRE-FLIGHT</div>
+      <div id="endingChoose">
+        <h2>Home, or here?</h2>
+        <p>The M-12's drive hums. The nav core glows with Lumen's light, and the route home is plotted. Hollow Orbit's lights burn steadily behind you. You woke it up.</p>
+        <p class="muted">Either way, the station keeps running and your save carries on.</p>
+        <button class="action big" id="endHome" type="button">Fly home</button>
+        <button class="sheet-btn ghost" id="endStay" type="button">Stay with Hollow Orbit</button>
+      </div>
+      <div id="endingHome" hidden>
+        <h2>The long way home</h2>
+        <p>The M-12 slips out of the access port. Lumen presses against the canopy and watches the station shrink to a point of light.</p>
+        <p>Weeks later, you come back, this time with a crew and a crate of supplies. The drones are waiting at the dock, and someone has to tell the newcomers about the mites.</p>
+        <p class="muted">Hollow Orbit is yours now. +5 crystals from home.</p>
+      </div>
+      <div id="endingStay" hidden>
+        <h2>Keeper of Hollow Orbit</h2>
+        <p>You power the M-12 back down. Out here there's a reactor you rebuilt, drones that know your name, and a small glowing creature that has never seen a home other than this one.</p>
+        <p>The signal from KX-7 still pulses at the edge of the comms array. There's more out there.</p>
+        <p class="muted">The courier stays fuelled in its berth, in case you change your mind.</p>
+      </div>
+      <button class="sheet-btn ghost" id="endingClose" type="button">Back to the station</button>
     </div>
   </div>
 </body>

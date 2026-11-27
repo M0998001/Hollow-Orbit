@@ -4,13 +4,13 @@ import { load, save, clear, newState } from './state.js';
 import { findPath, pathToAdjacent, isAdjacent, passable, roomAt } from './map.js';
 import {
   interact, tick, syncDoors, applyOffline, workTime, targetPos, isInteractive,
-  objectiveTarget, roomLit, currentObjective, describe,
+  objectiveTarget, roomLit, currentObjective, describe, chooseEnding,
 } from './systems.js';
-import { createRenderer } from './render.js?v=072';
-import { createWalkRig, advanceWalk } from './gait.js?v=066';
-import { createUI } from './ui.js?v=070';
-import { sfx, unlock, isMuted, setMuted } from './audio.js?v=070';
-import { createIntro, advanceIntro, introMoment, needsIntro, INTRO_DURATION } from './intro.js?v=070';
+import { createRenderer } from './render.js?v=080';
+import { createWalkRig, advanceWalk } from './gait.js?v=080';
+import { createUI } from './ui.js?v=080';
+import { sfx, unlock, isMuted, setMuted } from './audio.js?v=080';
+import { createIntro, advanceIntro, introMoment, needsIntro, INTRO_DURATION } from './intro.js?v=080';
 
 const storage = (() => { try { return window.localStorage; } catch (_) { return null; } })();
 const canvas = document.getElementById('game');
@@ -45,6 +45,7 @@ const ui = createUI({
   onRestart: restart,
   onReplayIntro: () => { if(!opening&&!travel)beginOpening(true); },
   onIntroClosed: () => { unlock(); },
+  onEnding: choice => { if (!chooseEnding(state, choice)) return false; persist(); sfx.complete(); return true; },
   onLayout: () => requestAnimationFrame(() => renderer.resize(ui.insets())),
 });
 ui.setSound(!isMuted());
@@ -389,6 +390,8 @@ function handleEvents(events) {
       case 'egg': renderer.fx.ring(e.at, '#c9a0ff'); renderer.fx.burst(e.at, '#d7b8ff', 30); renderer.fx.addShake(4); sfx.complete(); break;
       case 'scene': sfx.door(); renderer.fx.addShake(5); break;
       case 'zap': renderer.fx.zap(e.from, e.to); sfx.zap(); break;
+      case 'courierReady': renderer.fx.ring(e.at, '#e9d8ff'); renderer.fx.burst(e.at, '#d7b8ff', 30); renderer.fx.addShake(5); sfx.power(); break;
+      case 'ending': setTimeout(() => ui.showEnding(), 900); break;
       case 'feed': renderer.fx.burst(e.at, '#d7b8ff', 18); renderer.fx.ring(e.at, '#c9a0ff'); sfx.part(); break;
       case 'hatch':
         renderer.fx.burst(e.at, '#f2deff', 40); renderer.fx.ring(e.at, '#e9d8ff'); renderer.fx.addShake(6); sfx.complete();

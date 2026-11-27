@@ -1,5 +1,5 @@
 // Canvas renderer: isometric station, lighting, effects and hit testing.
-import { MAP_W, MAP_H, ROOMS, DOORS, MACHINES, CRAFT_TIME, DRONE_WORK, BREACH, EGG_SPOT, EGG_SHIELD } from './data.js';
+import { COURIER_STAGES, MAP_W, MAP_H, ROOMS, DOORS, MACHINES, CRAFT_TIME, DRONE_WORK, BREACH, EGG_SPOT, EGG_SHIELD } from './data.js';
 import { tileAt, roomAt, doorAt, isDoorOpen, liveDebris, FLOOR, WALL, DOOR, AST, AST_W, AST_H, astTileAt, machineActive } from './map.js';
 import { isRestored, roomLit, roomAccessible, powerCap, targetPos, hopperCap, mitePos } from './systems.js';
 
@@ -264,10 +264,11 @@ export function createRenderer(canvas) {
 
   // ---------- opening cinematic: Emergency Arrival ----------
   // Separate private courier, not the KX-07 survey shuttle found later.
-  function introCourier(x,y,scale,angle,t,failed=false){
+  // `idle` (0-1) overrides thrust for a parked courier (used by the Access Port berth).
+  function introCourier(x,y,scale,angle,t,failed=false,idle=null){
     ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(scale,scale);
     const ink='#111e2b',alloy=eqMetal(-35,-69,70,91,'#e2dfd1','#8b9ea4','#43596a');
-    const thrust=failed?(Math.sin(t*.021)>.6? .26:0):.9+.1*Math.sin(t*.039);
+    const thrust=idle!==null?idle*(.85+.15*Math.sin(t*.02)):failed?(Math.sin(t*.021)>.6? .26:0):.9+.1*Math.sin(t*.039);
     if(thrust){
       const len=39*thrust;
       for(const xx of [-13,13]){
@@ -429,6 +430,7 @@ export function createRenderer(canvas) {
     comms:    { steel:'#43566b', trim:'#7dabc8', label:'COMMS',   code:'05' },
     drones:   { steel:'#40565d', trim:'#83c2ab', label:'DRONES',  code:'06' },
     hangar:   { steel:'#4c535c', trim:'#d5ab6b', label:'LAUNCH',  code:'07' },
+    port:     { steel:'#454c57', trim:'#cf8a63', label:'ACCESS',  code:'08' },
   };
   const defaultDeck={ steel:'#40515e', trim:'#bda16b', label:'ACCESS', code:'00' };
   const hashTile=(x,y)=>(((x+31)*73856093)^((y+17)*19349663))>>>0;
@@ -1537,7 +1539,7 @@ export function createRenderer(canvas) {
     }
     for (const d of liveDebris(state)) list.push({ d: d.x + d.y, fn: () => drawDebris(d, t) });
     (state.drones || []).forEach((dr, i) => list.push({ d: dr.x + dr.y + 0.6, fn: () => drawDrone(dr, t, i, state, dt) }));
-    const drawers = { reactor: () => drawReactor(state, t), recycler: m => drawRecycler(state, m, t), fabricator: m => drawFabricator(state, m, t), locker: m => drawLocker(state, m, t), solar: m => drawSolarConsole(state, m, t), comms: m => drawComms(state, m, t), dock: m => drawDock(state, m, t), shuttle: m => drawShuttle(state, m, t), lab: m => drawLab(state, m, t), pad: m => drawPad(state, m, t) };
+    const drawers = { reactor: () => drawReactor(state, t), recycler: m => drawRecycler(state, m, t), fabricator: m => drawFabricator(state, m, t), locker: m => drawLocker(state, m, t), solar: m => drawSolarConsole(state, m, t), comms: m => drawComms(state, m, t), dock: m => drawDock(state, m, t), shuttle: m => drawShuttle(state, m, t), lab: m => drawLab(state, m, t), pad: m => drawPad(state, m, t), courier: m => drawCourierBerth(state, m, t) };
     for (const m of MACHINES) if (machineActive(state, m)) list.push({ d: m.x + m.y, fn: () => drawers[m.kind](m) });
     if (state.swarm) for (const mite of state.swarm.mites) {
       const mp = mitePos(state.swarm, mite);
@@ -1774,6 +1776,28 @@ export function createRenderer(canvas) {
     ctx.beginPath();ctx.ellipse(p.x,p.y-14,23,27,0,a,a+1.35);ctx.strokeStyle=color;ctx.lineWidth=1.4;ctx.stroke();
     ellipse(p.x,p.y+2,25,9,null,color,.85);ctx.restore();
     if(state.swarm||k<1)badge(p.x,p.y-54,`⛨ ${state.eggShield}/${EGG_SHIELD}`,k>.4?'#9ff7ff':'#ff8f8b');
+  }
+
+  // ---------- M-12 courier berth (milestone 0.8) ----------
+  // Reuses the opening cinematic's courier art so the wreck is recognisably the same ship.
+  function drawCourierBerth(state, m, t) {
+    const p = project(m.x, m.y);
+    if (!artVisible(p, 120)) return;
+    const stage = state.courierStage, ready = stage >= COURIER_STAGES.length;
+    // Scorched deck and a skid scar from the crash landing
+    ctx.save(); ctx.globalAlpha = ready ? 0.35 : 0.7;
+    ellipse(p.x, p.y + 2, 54, 22, '#0b0d12aa');
+    line(p.x + 14, p.y + 6, p.x + 58, p.y + 26, '#1b1a1d', 6);
+    line(p.x + 16, p.y + 4, p.x + 54, p.y + 22, '#d0844f55', 1);
+    ctx.restore();
+    // Landing skids
+    for (const dx of [-16, 16]) { line(p.x + dx, p.y - 8, p.x + dx * 1.3, p.y + 3, '#7e93a1', 2.4); eqRect(p.x + dx * 1.3 - 5, p.y + 1, 10, 3, 1.2, '#3f515e'); }
+    const idle = stage >= 2 ? (ready ? 0.32 : 0.16) : null;
+    introCourier(p.x, p.y - 30, 0.82, -0.42, t, stage < 2, idle);
+    // Repair evidence: fresh hull plates, then a violet nav-core glow once attuned
+    if (stage >= 1) for (const [dx, dy] of [[-13, -46], [9, -36]]) eqRect(p.x + dx - 4, p.y + dy - 3, 8, 6, 1.2, '#c9ccc2', '#111e2b', 0.7);
+    if (ready) glow('#bd82f6', 16, () => ellipse(p.x - 9, p.y - 58, 4, 4, '#e9d8ff'));
+    if (!ready) badge(p.x, p.y + 22, `M-12 · ${stage}/${COURIER_STAGES.length}`, '#ffcf6e');
   }
 
   // ---------- Lumen, the hatchling ----------

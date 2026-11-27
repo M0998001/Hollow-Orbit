@@ -8,7 +8,7 @@ import {
   UPGRADES, BASE_OXYGEN, LOW_OXYGEN,
   BREACH, EGG_SPOT, EGG_SHIELD, FIRST_SWARM_DELAY, SWARM_INTERVAL, MITE_SPEED, MITE_SPAWN_GAP,
   TURRET_RANGE, TURRET_STATS, TURRET_UPGRADE_COST, swarmSize, miteHp,
-  HATCH_FEEDS, FEED_COST, LUMEN_RANGE, LUMEN_COOLDOWN, LUMEN_DAMAGE, LUMEN_CRYSTAL_BONUS,
+  HATCH_FEEDS, FEED_COST, LUMEN_RANGE, LUMEN_COOLDOWN, LUMEN_DAMAGE, LUMEN_CRYSTAL_BONUS, COURIER_STAGES,
 } from './data.js';
 import { isDoorOpen, liveDebris, findDebris, passable, roomAt, AST, machineActive, mitePath } from './map.js';
 
@@ -91,6 +91,11 @@ export function workTime(s, target) {
   if (target.type === 'door') return doorById(target.id)?.lock.type === 'repair' && canAfford(s, doorById(target.id).lock.cost) ? WORK_TIME.door : WORK_TIME.info;
   const m = machineById(target.id);
   if (!m) return 0;
+  if (m.kind === 'courier') {
+    const stage = COURIER_STAGES[s.courierStage];
+    if (stage) return canAfford(s, stage.cost) ? 1.4 : WORK_TIME.info;
+    return s.ending ? WORK_TIME.info : 0.5;
+  }
   if (!isRestored(s, m.id)) {
     if (m.kind === 'locker') return WORK_TIME.locker;
     return checkRestore(s, m).ok ? WORK_TIME.restore : WORK_TIME.info;
@@ -183,6 +188,21 @@ export function interact(s, target) {
 
   const m = machineById(target.id);
   if (!m) return { ok: false, message: '', events };
+  if (m.kind === 'courier') {
+    const stage = COURIER_STAGES[s.courierStage];
+    if (stage) {
+      if (!canAfford(s, stage.cost)) { events.push({ type: 'error', at }); return { ok: false, message: `${stage.name} needs ${missingText(s, stage.cost)} more.`, events }; }
+      pay(s, stage.cost);
+      s.courierStage += 1;
+      events.push({ type: 'restore', id: m.id, at });
+      if (s.courierStage < COURIER_STAGES.length) return { ok: true, message: `${stage.name} repaired. ${s.courierStage}/${COURIER_STAGES.length} done.`, events };
+      events.push({ type: 'courierReady', at });
+      return { ok: true, message: 'Lumen hums against the nav core, and the crystal lattice lights up. The M-12 is flight-ready.', events };
+    }
+    if (s.ending) return { ok: true, message: s.ending === 'home' ? 'The M-12 is back in its berth after your trip home. Hollow Orbit is yours now.' : 'Fuelled and ready, if you ever change your mind.', events };
+    events.push({ type: 'ending', at });
+    return { ok: true, message: 'Pre-flight checks complete. Time to decide.', events };
+  }
 
   if (!isRestored(s, m.id)) {
     if (m.kind === 'locker') {
@@ -353,6 +373,8 @@ const DONE = {
   swarms: s => s.swarmsCleared >= 3,
   hatch: s => Boolean(s.flags.hatched),
   bond: s => Boolean(s.flags.lumenTrip),
+  courier: s => s.courierStage >= COURIER_STAGES.length,
+  decide: s => Boolean(s.ending),
   done: () => false,
 };
 
@@ -384,6 +406,8 @@ export function objectiveProgress(s) {
     case 'swarms': return `${s.swarmsCleared}/3 swarms · ${swarmStatus(s)}`;
     case 'hatch': return `Warmth ${s.eggWarmth}/${HATCH_FEEDS} · ${need(FEED_COST)}`;
     case 'bond': return 'Launch from the Survey Shuttle with Lumen';
+    case 'courier': { const st = COURIER_STAGES[s.courierStage]; return st ? `${s.courierStage}/${COURIER_STAGES.length} · ${st.name}: ${need(st.cost)}` : 'Ready'; }
+    case 'decide': return 'Visit the M-12 in the Access Port';
     case 'research': return isRestored(s, 'lab') ? need(nextUpgrade(s)?.cost || {}) : need({ scrap: 6 });
     default: return 'Station stable';
   }
@@ -453,6 +477,14 @@ export function objectiveTarget(s, from = s.player) {
     }
     case 'hatch': return canAfford(s, FEED_COST) ? { type: 'nest', id: 'nest' } : machine('shuttle');
     case 'bond': return machine('shuttle');
+    case 'decide': return machine('courier');
+    case 'courier': {
+      const st = COURIER_STAGES[s.courierStage];
+      if (!st || canAfford(s, st.cost)) return machine('courier');
+      if ((st.cost.parts || 0) > s.parts) return getParts(st.cost.parts, st.cost.scrap || 0);
+      if ((st.cost.scrap || 0) > s.scrap) return scrapSource(s, from);
+      return machine('shuttle'); // crystals come from KX-7
+    }
     case 'research': {
       if (!isRestored(s, 'lab')) return s.scrap >= 6 ? machine('lab') : scrapSource(s, from);
       const u = nextUpgrade(s);
@@ -506,6 +538,12 @@ export function describe(s, target) {
   }
   const m = machineById(target.id);
   const restored = isRestored(s, m.id);
+  if (m.kind === 'courier') {
+    const st = COURIER_STAGES[s.courierStage];
+    if (st) return { kind: 'SYSTEM', title: m.name, desc: `${m.desc} Next: ${st.name}. ${st.desc}`, meta: `REPAIRS · ${s.courierStage}/${COURIER_STAGES.length} · ${costText(st.cost).toUpperCase()}`, action: `Repair ${st.name.toLowerCase()}`, enabled: canAfford(s, st.cost) };
+    if (s.ending) return { kind: 'SYSTEM', title: m.name, desc: m.doneDesc, meta: s.ending === 'home' ? 'HOME FLIGHT LOGGED' : 'BERTHED · STAYING', action: null };
+    return { kind: 'SYSTEM', title: m.name, desc: m.doneDesc, meta: 'FLIGHT-READY', action: 'Begin pre-flight', enabled: true };
+  }
   if (!restored) {
     const check = m.kind === 'locker' ? { ok: true } : checkRestore(s, m);
     const metaBits = [`COST · ${costText(m.cost).toUpperCase()}`];
@@ -795,4 +833,12 @@ function updateSwarm(s, dt, events) {
   w.mites = w.mites.filter(m => !m.dead);
   if (s.eggShield <= 0) endSwarm(s, false, events);
   else if (w.spawnLeft === 0 && w.mites.length === 0) endSwarm(s, w.leaks <= 2 ? true : 'held', events);
+}
+
+/** The player's final choice at the courier: 'home' or 'stay'. Both keep the station running. */
+export function chooseEnding(s, choice) {
+  if (s.courierStage < COURIER_STAGES.length || s.ending || !['home', 'stay'].includes(choice)) return false;
+  s.ending = choice;
+  if (choice === 'home') s.crystals += 5; // a parting gift from home: crystal stocks for the station
+  return true;
 }

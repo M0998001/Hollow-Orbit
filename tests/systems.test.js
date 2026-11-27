@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { newState, sanitize, load, save, SAVE_KEY } from '../src/state.js';
 import {
   interact, tick, syncDoors, objectiveTarget, currentObjective, powerCap, powerFree,
-  targetPos, applyOffline, describe, workTime, findDriftSpot, maxOxygen,
+  targetPos, applyOffline, describe, workTime, findDriftSpot, maxOxygen, chooseEnding,
 } from '../src/systems.js';
 import { pathToAdjacent, findPath, passable, liveDebris, AST, mitePath } from '../src/map.js';
 import { DEBRIS, MACHINES, DOORS, SPAWN, RECYCLE_INTERVAL, HOPPER_CAP, DRIFT_MAX, DRIFT_INTERVAL, BREACH, EGG_SPOT } from '../src/data.js';
@@ -28,6 +28,7 @@ function autoplay(s, maxSteps = 1500) {
     s.player = path[path.length - 1];
     advance(workTime(s, target));
     const result = interact(s, target);
+    if (result.events.some(e => e.type === 'ending')) chooseEnding(s, 'stay');
     if (!result.ok) advance(1); // waiting on the recycler or fabricator
     syncDoors(s);
   }
@@ -61,6 +62,7 @@ test('the full milestone can be completed by following the guidance beacon', () 
   assert.ok(Object.keys(s.upgrades).length >= 1, 'installed an upgrade');
   assert.ok(s.swarmsCleared >= 3, 'survived three swarms');
   assert.ok(s.flags.hatched && s.flags.lumenTrip, 'hatched Lumen and took it to KX-7');
+  assert.equal(s.courierStage, 3, 'repaired the courier');
   console.log(`autoplay: ${seconds.toFixed(0)}s, ${steps} steps, swarms ${s.swarmCount}, cleared ${s.swarmsCleared}, turrets ${Object.keys(s.machines).filter(k => k.startsWith('p')).length}`);
   assert.equal(powerCap(s), 7);
   assert.ok(powerFree(s) >= 0);
@@ -344,4 +346,21 @@ test('Lumen pulses at mites near the engineer and boosts crystal yields', () => 
   a.flags.hatched = true;
   interact(a, { type: 'node', id: 'n1' });
   assert.equal(a.expedition.haul, 3);
+});
+
+test('the courier is repaired in three ordered stages, then the ending is chosen once', () => {
+  const s = newState();
+  s.machines.reactor = true; s.scrap = 20; s.parts = 10; s.crystals = 20;
+  const c = { type: 'machine', id: 'courier' };
+  assert.equal(chooseEnding(s, 'home'), false, 'not before repairs');
+  assert.ok(interact(s, c).ok);
+  assert.ok(interact(s, c).ok);
+  assert.equal(s.crystals, 12);
+  const last = interact(s, c);
+  assert.ok(last.events.some(e => e.type === 'courierReady'));
+  assert.ok(interact(s, c).events.some(e => e.type === 'ending'));
+  assert.equal(chooseEnding(s, 'nonsense'), false);
+  assert.ok(chooseEnding(s, 'home'));
+  assert.equal(chooseEnding(s, 'stay'), false, 'only once');
+  assert.equal(sanitize(JSON.parse(JSON.stringify(s))).ending, 'home');
 });
