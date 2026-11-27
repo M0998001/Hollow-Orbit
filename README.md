@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Visual pass 0.6.4: Drones, alien life and asteroid KX-7
+
+Maintenance drones share an ivory-and-orange chassis with ducted rotors, grippers, visible cargo and a work beam aimed at the assigned salvage target. Mites have animated jointed legs, segmented violet armor, red sensory eyes and a route-aligned body. The hull breach has torn decking and organic residue. The egg has a pearlescent, veined membrane with a pulsing core, an ancient stone pedestal on KX-7 and a station cradle with a scan-arc shield. Crystal deposits have asymmetric faceted shards and visible mined remnants. The expedition surface uses continuous-toned rock, impact craters, mineral seams, layered cliff faces, faceted boulders and a landing-zone treatment. All decorative details retain the existing grid, collision, oxygen, resource, drone, shield and swarm rules. No new dependencies or save data.
+
 ## Visual pass 0.6.3: Salvage, equipment and survey craft
 
 Scrap resembles torn hull plates, damaged circuit boards, conduits and loose hardware, with stable tile-based variation for both fixed and drifting debris. Station equipment has distinct silhouettes and layered metal casings: a glass-core reactor, filling recycler hopper, animated fabricator gantry, opening locker, solar controls and cell arrays, communications dish, charging cradles, research bench and arc turrets. Damaged machines have worn surfaces and exposed wiring; restored machines display bright indicators and functional animation. The KX-07 survey craft has a panoramic cockpit, orange rescue livery, twin engine nacelles and landing gear, and appears with the same design on the asteroid. Existing controls, hit areas, progression and saves are unchanged.
