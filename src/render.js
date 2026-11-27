@@ -400,10 +400,13 @@ export function createRenderer(canvas) {
     const p = project(eng.x, eng.y);
     const walking = eng.path.length > 0;
     const working = Boolean(eng.work);
-    const f = eng.facing, back = eng.back && !working;
-    const cycle = t * 0.016;
-    const bob = walking ? Math.abs(Math.sin(cycle)) * 2.2 : Math.sin(t * 0.0022) * 0.7;
+    // eng.turn eases between -1 (facing screen-left) and 1 (screen-right), so turns look like turns, not flips.
+    const f = eng.turn ?? eng.facing, back = eng.back && !working;
+    const cycle = (eng.stride ?? t * 0.016);
+    const bob = walking ? Math.abs(Math.cos(cycle)) * 1.8 : Math.sin(t * 0.0022) * 0.7;
     const step = walking ? Math.sin(cycle) : 0;
+    // Screen direction of travel in this 3/4 view: diagonal, toward the camera unless walking away.
+    const fwdX = f * 0.9, fwdY = back ? -0.5 : 0.5;
     const S = 1.12;
     const outline = '#1b2738';
     ctx.save(); ctx.translate(p.x, p.y);
@@ -412,6 +415,7 @@ export function createRenderer(canvas) {
     ellipse(0, 4, 12, 5, '#02080fcc');
     ctx.scale(S, S);
     ctx.translate(0, -bob);
+    if (walking) ctx.rotate(f * 0.05); // slight lean into the walk
 
     const suit = (x, y, w, h) => {
       const g = ctx.createLinearGradient(x, 0, x + w, 0);
@@ -424,17 +428,22 @@ export function createRenderer(canvas) {
     if (!back) {
       ctx.beginPath(); ctx.roundRect(-10 - 2 * f, -33, 20, 21, 5); ctx.fillStyle = '#7d90a3'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 1.2; ctx.stroke();
     }
-    // Legs and boots
-    const legSwing = step * 3.5;
-    for (const side of [-1, 1]) {
-      const sw = legSwing * side;
-      limb(side * 4, -13, side * 4 + sw * 0.6, -3, 6, side * f > 0 ? '#e9f0f6' : '#cdd9e4');
-      ctx.beginPath(); ctx.roundRect(side * 4 + sw * 0.6 - 4 + f, -4, 8, 5, 2.5); ctx.fillStyle = '#3d4b5e'; ctx.fill();
+    // Legs and boots: each foot strides forward along the walking direction and lifts on the way through,
+    // so the walk reads as stepping, not shuffling sideways. The far leg is drawn first.
+    const hipW = 4 * (1 - 0.25 * Math.abs(f));
+    const legs = [-1, 1].map(side => {
+      const s = walking ? side * step : 0;
+      const lift = walking ? Math.max(0, side * Math.cos(cycle)) * 2.6 : 0;
+      return { side, hx: side * hipW, fx: side * hipW + fwdX * s * 4, fy: -2 + fwdY * s * 3 - lift, near: side * f >= 0 };
+    }).sort((a, b) => (back ? b.near - a.near : a.near - b.near));
+    for (const L of legs) {
+      limb(L.hx, -13, L.fx, L.fy - 1, 6, L.near ? '#eef4f9' : '#c9d6e2');
+      ctx.beginPath(); ctx.roundRect(L.fx - 4 + fwdX * 1.5, L.fy - 2, 8, 5, 2.5); ctx.fillStyle = '#3d4b5e'; ctx.fill();
       ctx.strokeStyle = outline; ctx.lineWidth = 1; ctx.stroke();
     }
-    // Far arm (behind torso)
-    const armSwing = walking ? -step * 4 : 0;
-    if (!working) limb(-8 * f, -28, -9 * f - armSwing * f * 0.3, -17 + Math.abs(armSwing) * 0.2, 4.5, '#c7d4e0');
+    // Arms swing opposite the legs, along the direction of travel
+    const armSwing = walking ? -step : 0;
+    if (!working) limb(-8 * f, -28, -9 * f + fwdX * armSwing * 4, -17 + fwdY * armSwing * 3, 4.5, '#c7d4e0');
     // Torso
     ctx.beginPath(); ctx.roundRect(-10, -34, 20, 22, 7);
     ctx.fillStyle = suit(-10, -34, 20, 22); ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 1.3; ctx.stroke();
@@ -462,7 +471,7 @@ export function createRenderer(canvas) {
       // Cutting-tool spark
       if (Math.random() < 0.5) glow('#9ff', 8, () => ellipse(reach * f + 5 * f, -24 + (Math.random() - 0.5) * 3, 1.5, 1.5, '#e8ffff'));
     } else {
-      const hx = 9 * f + armSwing * f * 0.3, hy = -16 + Math.abs(armSwing) * 0.2;
+      const hx = 9 * f - fwdX * armSwing * 4, hy = -16 - fwdY * armSwing * 3;
       limb(8 * f, -28, hx, hy, 4.8, '#f2f6fa');
       ellipse(hx, hy + 1, 2.8, 2.8, '#f0a24a', outline, 1);
     }

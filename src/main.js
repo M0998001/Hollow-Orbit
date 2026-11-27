@@ -24,7 +24,7 @@ let lastBeacon = null, deselectTimer = 0;
 let dirty = false, saveClock = 0, lastT = 0, workFx = 0, completeTimer = null;
 
 function makeEngineer(tile) {
-  return { x: tile.x, y: tile.y, tile: { ...tile }, path: [], pending: null, work: null, facing: 1, back: false };
+  return { x: tile.x, y: tile.y, tile: { ...tile }, path: [], pending: null, work: null, facing: 1, back: false, turn: 1, stride: 0 };
 }
 
 const renderer = createRenderer(canvas);
@@ -147,6 +147,9 @@ function face(dx, dy) {
 }
 
 function updateMovement(dt) {
+  // Ease the body turn and advance the walk cycle (one stride per tile looks natural).
+  eng.turn += (eng.facing - eng.turn) * Math.min(1, dt * 14);
+  if (eng.path.length) eng.stride += dt * 3.2 * Math.PI;
   let budget = dt * 3.2; // tiles per second
   while (budget > 0 && eng.path.length) {
     const next = eng.path[0];

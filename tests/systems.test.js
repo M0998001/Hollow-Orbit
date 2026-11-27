@@ -206,3 +206,16 @@ test('a drift spot is only chosen in rooms the player can reach', () => {
     assert.ok(spot.x <= 12 && spot.y >= 7 && spot.y <= 12, 'core or cargo only');
   }
 });
+
+test('paths prefer straight runs over zig-zags', () => {
+  const s = newState();
+  s.cleared = DEBRIS.map(d => d.id);
+  const p = findPath(s, { x: 7, y: 7 }, { x: 12, y: 12 });
+  let turns = 0;
+  for (let i = 2; i < p.length; i++) {
+    const a = [p[i - 1].x - p[i - 2].x, p[i - 1].y - p[i - 2].y], b = [p[i].x - p[i - 1].x, p[i].y - p[i - 1].y];
+    if (a[0] !== b[0] || a[1] !== b[1]) turns++;
+  }
+  assert.equal(p.length, 11);
+  assert.ok(turns <= 1, `path turned ${turns} times`);
+});

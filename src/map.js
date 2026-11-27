@@ -57,7 +57,7 @@ export function findPath(state, start, goal) {
   if (!passable(state, goal.x, goal.y)) return null;
   const key = (x, y) => y * MAP_W + x;
   const came = new Map([[key(start.x, start.y), null]]);
-  const queue = [start];
+  const queue = [{ x: start.x, y: start.y, d: -1 }];
   for (let i = 0; i < queue.length; i++) {
     const cur = queue[i];
     if (cur.x === goal.x && cur.y === goal.y) {
@@ -65,11 +65,15 @@ export function findPath(state, start, goal) {
       for (let c = cur; c; c = came.get(key(c.x, c.y))) path.push({ x: c.x, y: c.y });
       return path.reverse();
     }
-    for (const [dx, dy] of DIRS) {
+    // Keep going in the current direction first, so equal-length paths come out as straight runs
+    // with few turns (zig-zag paths make the engineer flip left/right every tile).
+    const order = cur.d < 0 ? [0, 1, 2, 3] : [cur.d, ...[0, 1, 2, 3].filter(i => i !== cur.d)];
+    for (const i of order) {
+      const [dx, dy] = DIRS[i];
       const nx = cur.x + dx, ny = cur.y + dy;
       if (!came.has(key(nx, ny)) && passable(state, nx, ny)) {
         came.set(key(nx, ny), cur);
-        queue.push({ x: nx, y: ny });
+        queue.push({ x: nx, y: ny, d: i });
       }
     }
   }
