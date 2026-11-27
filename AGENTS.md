@@ -3,7 +3,7 @@
 This file is the shared rulebook for every AI agent that works on this repo, including Claude, ChatGPT/Codex and others. Read it before you change anything. `CLAUDE.md` points here.
 
 ## What the game is
-An isometric, browser-based space-station restoration game. The target device is **iPhone Safari**, played full-screen from the home screen. Desktop is supported too. Players wake alone on a derelict station, salvage scrap, restore machines room by room, and uncover a story that leads to drones, asteroid expeditions, tower defense and alien companions (see the roadmap in `README.md`).
+An isometric, browser-based space-station restoration game. The target device is **iPhone Safari**, played full-screen from the home screen. Desktop is supported too. A solo salvage engineer crash-lands on a derelict station after their personal M-12 courier suffers propulsion failure, salvage scrap, restore machines room by room, and uncover a story that leads to drones, asteroid expeditions, tower defense and alien companions (see the roadmap in `README.md`).
 
 **Design pillars**
 1. **Always a clear next step.** The objective card and gold beacon must never point at nothing.
@@ -23,6 +23,7 @@ An isometric, browser-based space-station restoration game. The target device is
 - Machines with a `requires` flag (turret pads) don't exist until that flag is set. Check `machineActive(state, m)` before drawing, picking or blocking with one.
 - Bump the `?v=` query strings in `index.html` with each release, so iOS doesn't serve stale files. Bump the renderer import in `main.js` too when its visuals change.
 - Character animation uses the existing path and work timer. Keep visual pose and tools outside persistent state and gameplay rules. `src/gait.js` tracks transient planted and swinging feet in map coordinates; advance it by actual distance, not frame count. Reinitialize it on restart and scene changes.
+- The opening timeline lives in `src/intro.js`. Only mark `introSeen` on Begin repairs; preserve progressed saves and keep the separate KX-07 survey shuttle discovery intact. Pause simulation while the opening is visible.
 - Travel cinematics are presentation-only: sync and persist the destination before starting, suspend simulation/input during the film, and keep Skip/Escape available. Never persist cinematic progress or debit oxygen during playback.
 
 ## File map

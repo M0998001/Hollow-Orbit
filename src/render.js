@@ -229,6 +229,146 @@ export function createRenderer(canvas) {
     if(fade>0){ctx.fillStyle='rgba(5,9,17,'+Math.min(1,fade)*.85+')';ctx.fillRect(0,0,cw,ch);}
   }
 
+  // ---------- opening cinematic: Emergency Arrival ----------
+  // Separate private courier, not the KX-07 survey shuttle found later.
+  function introCourier(x,y,scale,angle,t,failed=false){
+    ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(scale,scale);
+    const ink='#111e2b',alloy=eqMetal(-35,-69,70,91,'#e2dfd1','#8b9ea4','#43596a');
+    const thrust=failed?(Math.sin(t*.021)>.6? .26:0):.9+.1*Math.sin(t*.039);
+    if(thrust){
+      const len=39*thrust;
+      for(const xx of [-13,13]){
+        const g=ctx.createLinearGradient(xx,14,xx,14+len);g.addColorStop(0,failed?'#ffe1ae':'#d9ffff');g.addColorStop(.32,failed?'#ed865e':'#60cee9');g.addColorStop(1,'#529ac500');
+        poly([[xx-5,14],[xx+5,14],[xx+2,14+len*.8],[xx,14+len],[xx-2,14+len*.8]],g);
+      }
+    }
+    // Swept wings, one pilot canopy, side-mounted tanks and a distinctive blue stripe.
+    poly([[-13,-32],[-43,7],[-34,22],[-11,12],[11,12],[34,22],[43,7],[13,-32]],'#506775',ink,1.6);
+    for(const d of [-1,1]){
+      poly([[d*17,-24],[d*36,5],[d*31,12],[d*19,6]],alloy,ink,1);
+      line(d*24,-8,d*34,7,'#b3c4c7',1.2);
+      eqRect(d*13-7,-8,14,24,4,'#3a5261',ink,1.2);
+      ellipse(d*13,15,5,2.7,'#101c29','#8da6ae',1);
+      if(thrust)ellipse(d*13,15,2.8,1.4,failed?'#ffc078':'#c4ffff');
+      ellipse(d*34,10,2,1.4,d<0?'#f19a79':'#83e8d5',ink,.6);
+    }
+    poly([[-15,10],[-19,-25],[-10,-52],[0,-67],[10,-52],[19,-25],[15,10],[0,20]],alloy,ink,1.6);
+    poly([[-15,10],[0,20],[15,10],[16,0],[0,8],[-16,0]],'#304858',ink,1);
+    poly([[-12,-32],[0,-50],[12,-32],[10,-18],[0,-13],[-10,-18]],eqMetal(-12,-50,24,34,'#a4dce7','#447e93','#122c42'),'#435d6b',1.3);
+    line(-7,-34,-1,-43,'#d8f6f8',1.5);line(0,-49,0,-15,'#597b88',1.1);
+    poly([[-17,-16],[0,-10],[17,-16],[15,-10],[0,-4],[-15,-10]],'#5195ae',ink,.8);
+    eqRect(-5,-2,10,10,2,'#6f8792',ink);line(-3,2,3,2,'#273c4c',1);
+    ctx.font='bold 6px monospace';ctx.textAlign='center';ctx.fillStyle='#d8e7e5';ctx.fillText('M-12',0,-6);
+    if(failed){eqDamage(10,-2,10,14);line(14,4,25,9,'#dc906a',1.8);
+      for(let i=0;i<7;i++){const k=(t*.0017+i*.137)%1;ctx.save();ctx.globalAlpha=(1-k)*.9;line(17+k*15,6+k*29,18+k*20,10+k*33,'#ffb76d',1.3);ctx.restore();}
+    }
+    ctx.restore();
+  }
+  function introStation(x,y,scale,t){
+    ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+    // A derelict orbital platform: broad spine, pressure modules, bracing,
+    // solar wings and a maintenance docking aperture beside the core.
+    line(-114,0,112,0,'#273b4a',12);line(-108,-4,106,-4,'#637784',2.5);
+    line(0,-64,0,52,'#3a4e5b',9);
+    for(let i=-3;i<=3;i++)line(i*29-11,2,i*29+11,-12,'#81919a',1.7);
+    for(const d of [-1,1]){
+      ctx.save();ctx.translate(d*116,-8);
+      poly([[-34,-20],[34,-20],[42,14],[-26,14]],'#22364b','#6d8292',1.3);
+      for(let a=0;a<6;a++)for(let b=0;b<3;b++){
+        const px=-31+a*10.6+b*2.5,py=-17+b*10.2;
+        poly([[px,py],[px+9,py],[px+11,py+8],[px+2,py+8]],'#2f4864','#506b81',.5);
+      }
+      if(d===1)poly([[7,-20],[34,-20],[41,14],[29,11],[15,0]],'#080f1c');
+      ctx.restore();
+      box(d*62,1,49,25,'#80939d','#485d6c','#2b4051','#152633');
+      for(let i=0;i<3;i++)line(d*62-11+i*10,-13,d*62-8+i*10,-3,'#243644',3);
+    }
+    box(0,5,82,44,'#81949e','#526875','#334a58','#152632');
+    box(0,-28,35,19,'#9aabb0','#536977','#354b5b','#162633');
+    for(const d of [-1,1]){
+      eqRect(d*23-5,-32,10,28,2,'#566c79','#263946');line(d*23,-31,d*23,-9,'#a5b0b4',1.5);
+    }
+    // Docking port, dark aperture and weak emergency locator.
+    ellipse(0,17,24,14,'#667b86','#1a2b39',2);
+    ellipse(0,17,17,9,'#111c29','#96a7ac',1.4);
+    ellipse(0,17,11,6,'#030711');
+    for(const d of [-1,1]){
+      line(d*19,10,d*13,13,'#ba925a',2.7);
+      line(d*21,18,d*15,20,'#ba925a',2.7);
+    }
+    eqDamage(19,-7,16,11);eqDamage(-51,-12,12,8);
+    const pulse=.35+.35*(.5+.5*Math.sin(t*.0035));
+    ctx.save();ctx.globalAlpha=pulse;ellipse(0,5,3.5,2.1,'#e88c6f');ctx.restore();
+    line(0,-47,0,-74,'#839ca7',2);line(-8,-65,8,-65,'#839ca7',1.2);
+    ctx.restore();
+  }
+  function introCockpit(t,u){
+    const m=Math.min(cw,ch),w=cw,h=ch;
+    const jitter=Math.sin(t*.027)*m*.003*(1-u*.5);
+    ctx.save();ctx.translate(jitter,0);
+    // Window framing: outside stars remain visible, with a looming hull ahead.
+    poly([[0,0],[w*.19,0],[w*.30,h*.47],[0,h*.59]],'#142332','#506676',2);
+    poly([[w,0],[w*.81,0],[w*.70,h*.47],[w,h*.59]],'#142332','#506676',2);
+    poly([[0,h*.54],[w*.25,h*.47],[w*.75,h*.47],[w,h*.54],[w,h],[0,h]],'#101c2a','#43596a',2);
+    const top=h*.50,unit=m/390;
+    ctx.save();ctx.translate(w*.5,top+unit*36);ctx.scale(unit,unit);
+    eqRect(-112,-12,224,64,9,'#253748','#607585',1.8);
+    eqRect(-105,-6,100,49,5,'#0a1825','#4d6373');
+    eqRect(5,-6,100,49,5,'#0a1825','#4d6373');
+    ctx.font='bold 8px monospace';ctx.textAlign='left';ctx.fillStyle='#ffab88';ctx.fillText('MAIN DRIVE',-98,5);
+    ctx.font='bold 14px monospace';ctx.fillText('OFFLINE',-98,22);
+    ctx.fillStyle='#987c70';ctx.font='7px monospace';ctx.fillText('BUS VOLTAGE  LOW',-98,35);
+    ctx.fillStyle='#8cc7c6';ctx.font='bold 8px monospace';ctx.fillText('EMERGENCY BEACON',12,5);
+    ctx.strokeStyle='#386b74';ctx.lineWidth=.8;
+    for(const r of [9,16]){ctx.beginPath();ctx.arc(72,24,r,0,Math.PI*2);ctx.stroke();}
+    const a=t*.003;line(72,24,72+16*Math.cos(a),24+16*Math.sin(a),'#8ce3ca',1.2);
+    ellipse(78,17,2,2,'#ffb477');
+    for(let i=0;i<6;i++)ellipse(-86+i*33,51,3,2.3,i===1||i===3?'#e38a68':'#617d85');
+    // Suited hands brace the yoke.
+    line(-54,80,-39,64,'#172332',17);line(54,80,39,64,'#172332',17);
+    line(-54,80,-39,64,'#d4d8cc',13);line(54,80,39,64,'#d4d8cc',13);
+    line(-40,64,40,64,'#536a79',9);ellipse(-38,63,7,6,'#314a58','#9aabac',1);
+    ellipse(38,63,7,6,'#314a58','#9aabac',1);ctx.restore();
+    const g=ctx.createRadialGradient(w*.5,h*.35,m*.13,w*.5,h*.45,Math.max(w,h)*.65);
+    g.addColorStop(0,'#df563400');g.addColorStop(1,'#d24e3526');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+    ctx.restore();
+  }
+  function drawIntro(t,id,u,reduced=false){
+    u=Math.max(0,Math.min(1,u));
+    const motion=reduced?0:1;
+    drawBackground(t,'station',id==='flight'?.16*motion:0);
+    ctx.setTransform(1,0,0,1,0,0);
+    const m=Math.min(cw,ch),unit=m/390;
+    if(id==='title'){
+      introStation(cw*.75,ch*.30,unit*.64,t);
+      introCourier(cw*.31,ch*.53,unit*.76,.88,t);
+    }else if(id==='flight'){
+      introCourier(cw*(.25+.32*u),ch*(.47-.035*u),unit*1.05,.86,t);
+    }else if(id==='failure'){
+      introStation(cw*.64,ch*.25,unit*.35,t);
+      introCockpit(t,u);
+    }else if(id==='distress'){
+      introStation(cw*.67,ch*.39,unit*(.54+.45*smooth01(u)),t);
+      introCourier(cw*(.18+.22*u),ch*(.54-.05*u),unit*.72,.94+Math.sin(u*5)*.15*motion,t,true);
+    }else if(id==='impact'){
+      const k=smooth01(Math.min(1,u/.62)),after=smooth01((u-.62)/.38);
+      const j=u>.56&&u<.77?Math.sin(t*.084)*m*.013*motion:0;
+      introStation(cw*.60+j,ch*.37,unit*(.94+.33*k),t);
+      introCourier(cw*(.17+.40*k)+j,ch*(.55-.12*k),unit*.87,1.05+1.35*k,t,true);
+      if(u>.52&&u<.87){
+        const p=(u-.52)/.35;
+        ctx.save();ctx.globalAlpha=(1-p)*.75;
+        for(let i=0;i<23;i++){
+          const a=i*2.399,dist=m*p*(.06+spaceRandom(i,21)*.16),x=cw*.57+Math.cos(a)*dist,y=ch*.43+Math.sin(a)*dist;
+          line(x,y,x+Math.cos(a)*m*.012,y+Math.sin(a)*m*.012,i%3===0?'#fff1cc':'#eea269',1.3*dpr);
+        }ctx.restore();
+      }
+      if(after>0){ctx.fillStyle='rgba(3,6,12,'+after+')';ctx.fillRect(0,0,cw,ch);}
+    }
+    const vignette=ctx.createRadialGradient(cw*.5,ch*.37,m*.12,cw*.5,ch*.44,Math.max(cw,ch)*.76);
+    vignette.addColorStop(0,'#02061100');vignette.addColorStop(1,'#020611c9');ctx.fillStyle=vignette;ctx.fillRect(0,0,cw,ch);
+  }
+
   // ---------- station ----------
   const roomLight = id => (id ? light[id] : 0);
   function tileLight(x, y) {
@@ -1741,5 +1881,5 @@ export function createRenderer(canvas) {
     return { x: r.left + s.x / dpr, y: r.top + s.y / dpr };
   }
 
-  return { resize, draw, drawTravel, pick, toClient, snap: () => { cam.ready = false; }, fx: { burst, floater, ring, spark, addShake, zap, hitEgg } };
+  return { resize, draw, drawTravel, drawIntro, pick, toClient, snap: () => { cam.ready = false; }, fx: { burst, floater, ring, spark, addShake, zap, hitEgg } };
 }

@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Opening 0.6.7: Emergency Arrival
+
+New games start with a skippable 23-second prologue. The solo engineer's M-12 personal courier suffers propulsion failure, discovers the unresponsive orbital station and crash-lands at an emergency access port. The aftermath leads straight into the existing reactor-room start and a survival briefing. The later KX-07 survey shuttle is a separate craft discovered aboard the station. Captions, synthesized sound cues, and a title screen with an explicit Begin flight button establish the story; Skip leads to the same briefing. The simulation is paused during the prologue, and `introSeen` is saved only when Begin repairs is confirmed. Existing played saves do not replay it automatically; use Menu → Replay opening to watch without altering progress. An intentional restart starts the story again. No map, resource or save schema changes.
+
 ## Visual pass 0.6.6: Grounded engineer locomotion
 
 The engineer walks using an alternating world-space foot-placement rig. Each planted boot remains stationary on the deck while the other boot lifts, swings forward and lands along the actual route. Knees bend, directional boot soles follow the ground, arms counter-swing, the upper body shifts weight independently, and the helmet/torso turn toward the travel direction. The first stride is shorter; stops settle the boots, corners anticipate the next tile and rapid reversals recover the swinging foot without teleporting. Footstep sounds follow contact rather than tile boundaries. The same rig works on KX-7 and preserves mining, salvage and repair poses. No movement speed, collision, pathfinding, save format or progression changes.

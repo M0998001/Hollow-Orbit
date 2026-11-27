@@ -13,15 +13,15 @@
   <link rel="apple-touch-icon" href="icons/icon-180.png" />
   <link rel="icon" href="icons/icon-192.png" />
   <title>Hollow Orbit</title>
-  <link rel="stylesheet" href="css/style.css?v=066" />
-  <script type="module" src="src/main.js?v=066"></script>
+  <link rel="stylesheet" href="css/style.css?v=067" />
+  <script type="module" src="src/main.js?v=067"></script>
 </head>
 <body>
   <canvas id="game" aria-label="Station deck. Tap the floor to walk; tap debris, machines or doors to interact." tabindex="0"></canvas>
 
   <div class="hud">
     <header class="topbar" id="topbar">
-      <div class="brand">HOLLOW <b>ORBIT</b><small>0.6.6</small></div>
+      <div class="brand">HOLLOW <b>ORBIT</b><small>0.6.7</small></div>
       <div class="resources">
         <div class="chip" id="chipScrap" title="Scrap"><i>⬡</i><b id="scrap">0</b></div>
         <div class="chip" id="chipParts" title="Parts"><i>⚙︎</i><b id="parts">0</b></div>
@@ -55,6 +55,24 @@
     </div>
   </div>
 
+  <section id="opening" class="opening" aria-label="Opening cinematic" role="dialog" aria-modal="true" hidden data-phase="title">
+    <div class="opening-top">
+      <div class="opening-label" id="openingLabel">SECTOR 07 // EMERGENCY ARRIVAL</div>
+      <button id="openingSkip" class="opening-skip" type="button">Skip cinematic</button>
+    </div>
+    <div class="opening-copy" aria-live="polite">
+      <h1 id="openingTitle">HOLLOW ORBIT</h1>
+      <div id="openingSpeaker" class="opening-speaker">A salvage engineer. Alone.</div>
+      <p id="openingLine"></p>
+      <div id="openingControls" class="opening-controls" hidden>
+        <b>FIRST OBJECTIVE</b><span>Salvage 6 scrap and restart the reactor.</span>
+        <small>Tap the floor to walk. Tap an object to inspect it, then confirm the action. Follow the gold marker.</small>
+      </div>
+      <progress id="openingProgress" max="1" value="0" aria-label="Cinematic progress" hidden></progress>
+      <button id="openingPrimary" class="action big opening-primary" type="button">Begin flight</button>
+    </div>
+  </section>
+
   <section id="travelOverlay" class="travel-overlay" aria-label="Shuttle flight" hidden>
     <div class="travel-copy" role="status">
       <div class="travel-kicker">KX-07 // NAVIGATION</div>
@@ -69,6 +87,7 @@
       <h2>Station menu</h2>
       <button class="sheet-btn" id="soundBtn" type="button">Sound: on</button>
       <button class="sheet-btn" id="howBtn" type="button">How to play</button>
+      <button class="sheet-btn" id="replayIntroBtn" type="button">Replay opening</button>
       <button class="sheet-btn danger" id="restartBtn" type="button">Restart station</button>
       <button class="sheet-btn ghost" id="menuClose" type="button">Back to game</button>
       <p class="sheet-note">Progress is saved automatically on this device.</p>
@@ -77,17 +96,16 @@
 
   <div class="sheet" id="intro" hidden>
     <div class="sheet-card story">
-      <div class="kicker">SECTOR 07 · UNKNOWN ORBIT</div>
-      <h2>You wake alone.</h2>
-      <p>Hollow Orbit is dark and cold, and the crew is gone. Emergency systems are failing. Only the reactor's red glow cuts through the black.</p>
-      <p>Salvage what you can. Bring the station back to life, one system at a time.</p>
+      <div class="kicker">STATION OPERATIONS</div>
+      <h2>How to play</h2>
+      <p>Your personal craft crashed into Hollow Orbit. Restore the station and find a way home.</p>
       <ul class="howto">
         <li><b>Tap the floor</b> to walk.</li>
         <li><b>Tap debris, machines or doors</b> to inspect them.</li>
         <li><b>Press the button</b> on the card to act, or <b>✕</b> to back out.</li>
         <li>Follow the <b class="gold">gold marker</b> if you get lost.</li>
       </ul>
-      <button class="action big" id="introStart" type="button">Begin</button>
+      <button class="action big" id="introStart" type="button">Back to game</button>
     </div>
   </div>
 

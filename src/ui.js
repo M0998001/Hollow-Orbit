@@ -24,6 +24,7 @@ export function createUI(handlers) {
   el.menu.addEventListener('click', e => { if (e.target === el.menu) el.menu.hidden = true; });
   el.soundBtn.addEventListener('click', () => handlers.onToggleSound());
   $('howBtn').addEventListener('click', () => { el.menu.hidden = true; el.intro.hidden = false; });
+  $('replayIntroBtn').addEventListener('click', () => { el.menu.hidden = true; handlers.onReplayIntro(); });
   el.restartBtn.addEventListener('click', () => {
     if (Date.now() - restartArmed < 4000) { el.menu.hidden = true; disarmRestart(); handlers.onRestart(); return; }
     restartArmed = Date.now();

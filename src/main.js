@@ -6,10 +6,11 @@ import {
   interact, tick, syncDoors, applyOffline, workTime, targetPos, isInteractive,
   objectiveTarget, roomLit, currentObjective, describe,
 } from './systems.js';
-import { createRenderer } from './render.js?v=066';
+import { createRenderer } from './render.js?v=067';
 import { createWalkRig, advanceWalk } from './gait.js?v=066';
-import { createUI } from './ui.js';
-import { sfx, unlock, isMuted, setMuted } from './audio.js';
+import { createUI } from './ui.js?v=067';
+import { sfx, unlock, isMuted, setMuted } from './audio.js?v=067';
+import { createIntro, advanceIntro, introMoment, needsIntro, INTRO_DURATION } from './intro.js?v=067';
 
 const storage = (() => { try { return window.localStorage; } catch (_) { return null; } })();
 const canvas = document.getElementById('game');
@@ -23,7 +24,9 @@ let selection = null;
 let lastRoom = null;
 let lastBeacon = null, deselectTimer = 0, lastScene = state.scene;
 let dirty = false, saveClock = 0, lastT = 0, workFx = 0, completeTimer = null;
-let travel = null;
+let travel = null, opening = null;
+const openingEl = Object.fromEntries(['opening','openingLabel','openingTitle','openingSpeaker','openingLine','openingPrimary','openingSkip','openingProgress','openingControls'].map(id=>[id,document.getElementById(id)]));
+const reducedOpening = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 const TRAVEL_SECONDS = 2.4;
 const travelOverlay = document.getElementById('travelOverlay');
 const travelTitle = document.getElementById('travelTitle');
@@ -36,11 +39,12 @@ function makeEngineer(tile) {
 
 const renderer = createRenderer(canvas);
 const ui = createUI({
-  onAction: () => { if (!travel && selection && !busyWith(selection)) useTarget(selection); },
+  onAction: () => { if (!opening && !travel && selection && !busyWith(selection)) useTarget(selection); },
   onDeselect: () => { cancelAction(); selection = null; },
   onToggleSound: () => { setMuted(!isMuted()); ui.setSound(!isMuted()); },
   onRestart: restart,
-  onIntroClosed: () => { unlock(); state.introSeen = true; persist(); },
+  onReplayIntro: () => { if(!opening&&!travel)beginOpening(true); },
+  onIntroClosed: () => { unlock(); },
   onLayout: () => requestAnimationFrame(() => renderer.resize(ui.insets())),
 });
 ui.setSound(!isMuted());
@@ -50,14 +54,110 @@ function persist() { state.player = { ...eng.tile }; save(storage, state); dirty
 function restart() {
   clear(storage);
   state = newState();
-  state.introSeen = true;
   Object.assign(eng, makeEngineer(state.player));
   selection = null; lastRoom = null; lastScene = state.scene;
   travel = null; travelOverlay.hidden = true; document.body.classList.remove('in-transit');
   renderer.snap();
   ui.resetCache();
   persist();
-  ui.toast('Station reset. Emergency power only.');
+  ui.update(state,null);
+  beginOpening();
+}
+
+// ---------- opening / presentation ----------
+function beginOpening(replay=false){
+  opening=createIntro();
+  opening.replay=replay;
+  if(replay){opening.previewState=newState();opening.previewEng=makeEngineer(opening.previewState.player);}
+  renderer.snap();
+  document.body.classList.add('in-opening');
+  openingEl.opening.hidden=false;
+  setOpeningCopy('title');
+}
+function setOpeningCopy(phase,beat=null){
+  const o=openingEl;
+  o.opening.dataset.phase=phase;
+  o.openingPrimary.hidden=phase==='playing';
+  o.openingSkip.hidden=phase==='briefing';
+  o.openingControls.hidden=phase!=='briefing';
+  o.openingProgress.hidden=phase!=='playing';
+  if(phase==='title'){
+    o.openingLabel.textContent='SECTOR 07 // EMERGENCY ARRIVAL';
+    o.openingTitle.textContent='HOLLOW ORBIT';
+    o.openingSpeaker.textContent='A salvage engineer. Alone.';
+    o.openingLine.textContent='A routine journey into uncharted space is about to become a fight for survival.';
+    o.openingPrimary.textContent='Begin flight';
+    o.openingSkip.textContent='Skip cinematic';
+    o.opening.dataset.beat='';
+  }else if(phase==='briefing'){
+    o.openingLabel.textContent='05 / STRANDED · REACTOR CORE';
+    o.openingTitle.textContent='No way home. Yet.';
+    o.openingSpeaker.textContent='ENGINEER';
+    o.openingLine.textContent='I made it through the emergency hatch. My ship is wrecked, and there’s no sign of the crew. I need to get this station running before my suit reserves fail.';
+    o.openingPrimary.textContent=opening.replay?'Return to game':'Begin repairs';
+    o.opening.dataset.beat='';
+  }else{
+    o.openingLabel.textContent=beat.label;
+    o.openingTitle.textContent=beat.title;
+    o.openingSpeaker.textContent=beat.speaker;
+    o.openingLine.textContent=beat.line;
+    o.openingProgress.value=opening.elapsed/INTRO_DURATION;
+    o.opening.dataset.beat=beat.id;
+  }
+}
+function playOpening(){
+  if(!opening||opening.phase!=='title')return;
+  unlock();opening.phase='playing';
+  const m=introMoment(0);opening.index=m.index;
+  setOpeningCopy('playing',m.beat);sfx.introCruise();
+  openingEl.openingSkip.focus({preventScroll:true});
+}
+function openingBriefing(){
+  if(!opening)return;
+  opening.phase='briefing';renderer.snap();setOpeningCopy('briefing');
+  openingEl.openingPrimary.focus({preventScroll:true});
+}
+function finishOpening(){
+  if(!opening||opening.phase!=='briefing')return;
+  unlock();const replay=opening.replay;opening=null;
+  if(!replay){state.introSeen=true;persist();}
+  openingEl.opening.hidden=true;document.body.classList.remove('in-opening');
+  renderer.snap();ui.resetCache();ui.update(state,null);renderer.resize(ui.insets());
+  if(replay)ui.toast(currentObjective(state).detail);
+  else {ui.banner('Reactor Core','Emergency systems only');ui.toast('Recover 6 scrap, then restart the reactor. Follow the gold marker.');}
+  canvas.focus({preventScroll:true});
+}
+openingEl.openingPrimary.addEventListener('click',()=>{
+  if(opening?.phase==='title')playOpening();else finishOpening();
+});
+openingEl.openingSkip.addEventListener('click',()=>{unlock();openingBriefing();});
+function renderOpeningFrame(t,dt){
+  if(!opening)return false;
+  if(opening.phase==='title')renderer.drawIntro(t,'title',0,reducedOpening());
+  else if(opening.phase==='playing'){
+    const m=advanceIntro(opening,document.hidden?0:dt);
+    if(m.changed){
+      setOpeningCopy('playing',m.beat);
+      if(m.beat.id==='failure')sfx.introFailure();
+      if(m.beat.id==='distress')sfx.introRadio();
+      if(m.beat.id==='aftermath')sfx.introAftermath();
+    }
+    if(m.done)openingBriefing();
+    else{
+      openingEl.openingProgress.value=opening.elapsed/INTRO_DURATION;
+      if(m.beat.id==='impact'&&m.progress>=.55&&!opening.impactSound){opening.impactSound=true;sfx.introImpact();}
+      if(m.beat.id!=='aftermath'){
+        renderer.drawIntro(t,m.beat.id,m.progress,reducedOpening());
+        requestAnimationFrame(frame);return true;
+      }
+    }
+  }
+  if(opening.phase==='briefing'||(opening.phase==='playing'&&introMoment(opening.elapsed).beat.id==='aftermath')){
+    const previewState=opening.previewState||state,previewEng=opening.previewEng||eng;
+    const beacon=objectiveTarget(previewState,previewEng.tile);
+    renderer.draw({state:previewState,eng:previewEng,t,dt,selection:null,beacon});
+  }
+  requestAnimationFrame(frame);return true;
 }
 
 // ---------- movement ----------
@@ -69,6 +169,7 @@ function setRoute(route) {
 }
 
 function walkTo(tile) {
+  if(opening||travel)return false;
   eng.work = null; eng.pending = null;
   const route = findPath(state, anchorTile(), tile);
   if (!route) { ui.toast("Can't get there.", 'error'); sfx.error(); return false; }
@@ -100,7 +201,7 @@ function cancelAction() {
 
 /** Confirmed action (card button or Enter): walk over and do it. */
 function useTarget(target) {
-  if (travel || !isInteractive(state, target)) return;
+  if (opening || travel || !isInteractive(state, target)) return;
   selection = target;
   const time = workTime(state, target);
   if (time === 0) {
@@ -308,7 +409,7 @@ function handleEvents(events) {
 // ---------- input ----------
 canvas.addEventListener('pointerdown', e => {
   if (e.cancelable) e.preventDefault();
-  if (travel) return;
+  if (opening || travel) return;
   unlock();
   canvas.focus({ preventScroll: true });
   const hit = renderer.pick(e.clientX, e.clientY, state);
@@ -320,6 +421,7 @@ canvas.addEventListener('pointerdown', e => {
 });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 window.addEventListener('keydown', e => {
+  if (opening) { if(e.key==='Escape'&&opening.phase!=='briefing'){e.preventDefault();openingBriefing();} return; }
   if (travel) { if (e.key === 'Escape') { e.preventDefault(); finishTravel(); } return; }
   if (ui.modalOpen()) return;
   const dir = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0] }[e.key];
@@ -336,6 +438,7 @@ window.addEventListener('keydown', e => {
 window.addEventListener('resize', () => renderer.resize(ui.insets()));
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) persist();
+  else if(opening){lastT=0;}
   else {
     const got = applyOffline(state);
     if (got?.hopper) ui.toast(`While you were away the recycler produced ${got.hopper} scrap.`, 'good');
@@ -351,6 +454,7 @@ function frame(t) {
 
   // Cinematics suspend the simulation so the player never loses oxygen,
   // swarm time, or control time while watching the arrival sequence.
+  if (renderOpeningFrame(t,dt)) return;
   if (renderTravelFrame(t, dt)) return;
   updateWork(dt);
   if (renderTravelFrame(t, 0)) return;
@@ -381,7 +485,8 @@ function frame(t) {
 
 renderer.resize(ui.insets());
 ui.update(state, selection);
-if (!state.introSeen) ui.showIntro();
+if (needsIntro(state)) beginOpening();
+else if(!state.introSeen){state.introSeen=true;persist();ui.toast(currentObjective(state).detail);}
 else if (offline?.hopper || offline?.parts) {
   const bits = [];
   if (offline.hopper) bits.push(`${offline.hopper} scrap in the recycler`);
@@ -391,4 +496,4 @@ else if (offline?.hopper || offline?.parts) {
 requestAnimationFrame(frame);
 
 // Debug hook for automated browser tests.
-window.__hollowOrbit = { get state() { return state; }, eng, useTarget, walkTo, toClient: renderer.toClient, get beacon() { return lastBeacon; }, get selection() { return selection; }, get travelling() { return Boolean(travel); }, skipTravel: finishTravel };
+window.__hollowOrbit = { get state() { return state; }, eng, useTarget, walkTo, toClient: renderer.toClient, get beacon() { return lastBeacon; }, get selection() { return selection; }, get travelling() { return Boolean(travel); }, skipTravel: finishTravel, get openingPhase(){return opening?.phase??null;} };

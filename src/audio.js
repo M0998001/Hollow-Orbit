@@ -53,6 +53,11 @@ function noise(dur, { vol = 0.15, freq = 1800, delay = 0 } = {}) {
 }
 
 export const sfx = {
+  introCruise: () => { tone(110,.6,{vol:.035,slide:24});tone(220,.5,{vol:.025,delay:.1}); },
+  introFailure: () => { noise(.24,{vol:.13,freq:850});tone(105,.55,{type:'triangle',vol:.10,slide:-65});tone(480,.22,{type:'square',vol:.045,delay:.27}); },
+  introRadio: () => { noise(.21,{vol:.08,freq:2900});tone(670,.10,{type:'triangle',vol:.055,delay:.22});noise(.32,{vol:.045,freq:1800,delay:.28}); },
+  introImpact: () => { noise(.55,{vol:.16,freq:340});tone(66,.60,{type:'triangle',vol:.16,slide:-30});noise(.27,{vol:.08,freq:1300,delay:.13}); },
+  introAftermath: () => { tone(180,.40,{vol:.035,slide:-30});tone(640,.12,{vol:.045,delay:.4}); },
   tap: () => tone(660, 0.05, { type: 'triangle', vol: 0.06 }),
   step: () => tone(120, 0.04, { type: 'sine', vol: 0.03 }),
   work: () => noise(0.08, { vol: 0.07, freq: 2600 }),
