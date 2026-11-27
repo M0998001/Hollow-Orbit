@@ -1,0 +1,127 @@
+// DOM heads-up display. Reads state, never changes game rules.
+import { currentObjective, objectiveProgress, powerCap, powerUsed, describe } from './systems.js';
+
+const $ = id => document.getElementById(id);
+
+export function createUI(handlers) {
+  const el = {
+    scrap: $('scrap'), parts: $('parts'), power: $('power'),
+    chipScrap: $('chipScrap'), chipParts: $('chipParts'), chipPower: $('chipPower'),
+    objective: $('objective'), objStep: $('objStep'), objTitle: $('objTitle'), objDetail: $('objDetail'), objProgress: $('objProgress'),
+    banner: $('banner'), bannerName: $('bannerName'), bannerSub: $('bannerSub'),
+    toast: $('toast'), bottom: $('bottom'), topbar: $('topbar'),
+    insp: $('inspector'), inspKind: $('inspKind'), inspTitle: $('inspTitle'), inspDesc: $('inspDesc'), inspMeta: $('inspMeta'), inspAction: $('inspAction'),
+    menu: $('menu'), soundBtn: $('soundBtn'), restartBtn: $('restartBtn'),
+    intro: $('intro'), complete: $('complete'),
+  };
+  let last = {}, toastTimer = 0, bannerTimer = 0, collapseTimer = 0, lastObjective = null, restartArmed = 0;
+
+  // ----- wiring -----
+  el.inspAction.addEventListener('click', () => handlers.onAction());
+  $('inspClose').addEventListener('click', () => handlers.onDeselect());
+  $('menuBtn').addEventListener('click', () => { el.menu.hidden = false; disarmRestart(); });
+  $('menuClose').addEventListener('click', () => { el.menu.hidden = true; });
+  el.menu.addEventListener('click', e => { if (e.target === el.menu) el.menu.hidden = true; });
+  el.soundBtn.addEventListener('click', () => handlers.onToggleSound());
+  $('howBtn').addEventListener('click', () => { el.menu.hidden = true; el.intro.hidden = false; });
+  el.restartBtn.addEventListener('click', () => {
+    if (Date.now() - restartArmed < 4000) { el.menu.hidden = true; disarmRestart(); handlers.onRestart(); return; }
+    restartArmed = Date.now();
+    el.restartBtn.classList.add('confirm');
+    el.restartBtn.textContent = 'Tap again to erase progress';
+  });
+  $('introStart').addEventListener('click', () => { el.intro.hidden = true; handlers.onIntroClosed(); });
+  $('completeClose').addEventListener('click', () => { el.complete.hidden = true; });
+  el.objective.addEventListener('click', () => { el.objective.classList.toggle('collapsed'); handlers.onLayout(); });
+
+  function disarmRestart() {
+    restartArmed = 0;
+    el.restartBtn.classList.remove('confirm');
+    el.restartBtn.textContent = 'Restart station';
+  }
+
+  function set(node, key, value) {
+    if (last[key] === value) return false;
+    last[key] = value; node.textContent = value; return true;
+  }
+  function pop(chip) {
+    chip.classList.remove('pop'); void chip.offsetWidth; chip.classList.add('pop');
+    setTimeout(() => chip.classList.remove('pop'), 180);
+  }
+
+  function update(state, selection) {
+    const prevScrap = last.scrapN, prevParts = last.partsN;
+    set(el.scrap, 'scrap', String(state.scrap));
+    set(el.parts, 'parts', String(state.parts));
+    if (prevScrap !== undefined && state.scrap > prevScrap) pop(el.chipScrap);
+    if (prevParts !== undefined && state.parts > prevParts) pop(el.chipParts);
+    last.scrapN = state.scrap; last.partsN = state.parts;
+    const cap = powerCap(state), used = powerUsed(state);
+    set(el.power, 'power', `${used}/${cap}`);
+    el.chipPower.classList.toggle('off', cap === 0);
+
+    const obj = currentObjective(state);
+    set(el.objStep, 'objStep', obj.id === 'done' ? 'COMPLETE' : `${obj.index + 1} / ${obj.total}`);
+    set(el.objTitle, 'objTitle', obj.title);
+    set(el.objDetail, 'objDetail', obj.detail);
+    set(el.objProgress, 'objProgress', objectiveProgress(state));
+    if (lastObjective !== obj.id) {
+      const isFirst = lastObjective === null;
+      lastObjective = obj.id;
+      el.objective.classList.remove('collapsed');
+      if (!isFirst) { el.objective.classList.add('flash'); setTimeout(() => el.objective.classList.remove('flash'), 1400); }
+      clearTimeout(collapseTimer);
+      if (window.innerWidth < 700) collapseTimer = setTimeout(() => { el.objective.classList.add('collapsed'); handlers.onLayout(); }, 9000);
+      handlers.onLayout();
+    }
+
+    // Inspector
+    const d = selection ? describe(state, selection) : null;
+    const wasHidden = el.insp.hidden;
+    el.insp.hidden = !d;
+    if (d) {
+      set(el.inspKind, 'ik', d.kind);
+      set(el.inspTitle, 'it', d.title);
+      set(el.inspDesc, 'id', d.desc);
+      set(el.inspMeta, 'im', d.meta || '');
+      el.inspAction.hidden = !d.action;
+      if (d.action) set(el.inspAction, 'ia', d.action);
+      el.inspAction.disabled = d.enabled === false;
+    }
+    if (wasHidden !== el.insp.hidden) handlers.onLayout();
+  }
+
+  function toast(message, kind = '') {
+    if (!message) return;
+    el.toast.textContent = message;
+    el.toast.className = `toast show ${kind}`;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.toast.className = 'toast'; }, Math.min(6000, 2200 + message.length * 35));
+  }
+
+  function banner(name, sub) {
+    el.bannerName.textContent = name;
+    el.bannerSub.textContent = sub || '';
+    el.banner.classList.add('show');
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => el.banner.classList.remove('show'), 1800);
+  }
+
+  /** Screen space covered by HUD at top and bottom, so the camera can center between them. */
+  function insets() {
+    const objRect = el.objective.getBoundingClientRect();
+    const narrow = window.innerWidth < 700;
+    const top = narrow ? objRect.bottom : el.topbar.getBoundingClientRect().bottom;
+    const bottom = el.insp.hidden ? 40 : window.innerHeight - el.insp.getBoundingClientRect().top;
+    return { top, bottom: narrow ? bottom : Math.min(bottom, 60) };
+  }
+
+  return {
+    update, toast, banner, insets,
+    setSound(on) { el.soundBtn.textContent = `Sound: ${on ? 'on' : 'off'}`; },
+    showIntro() { el.intro.hidden = false; },
+    showComplete() { el.complete.hidden = false; },
+    modalOpen() { return !el.intro.hidden || !el.menu.hidden || !el.complete.hidden; },
+    resetCache() { last = {}; lastObjective = null; },
+  };
+}

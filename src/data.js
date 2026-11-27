@@ -1,0 +1,126 @@
+// Hollow Orbit content definitions.
+// Everything that describes *what* is on the station lives here so that new
+// rooms, machines and objectives can be added without touching engine code.
+// Coordinates are tile coordinates (x = column, y = row) on the station grid.
+
+export const MAP_W = 23; // columns 20-22 are open space (solar panels drawn there)
+export const MAP_H = 18;
+
+export const SPAWN = { x: 8, y: 11 };
+
+// Room interiors. Walls are generated automatically around each rectangle.
+export const ROOMS = [
+  { id: 'core',     name: 'Reactor Core',  x: 7,  y: 7,  w: 6, h: 6 },
+  { id: 'cargo',    name: 'Cargo Hold',    x: 1,  y: 7,  w: 5, h: 6 },
+  { id: 'workshop', name: 'Workshop',      x: 7,  y: 1,  w: 6, h: 5 },
+  { id: 'solar',    name: 'Solar Gallery', x: 14, y: 7,  w: 5, h: 6 },
+  { id: 'comms',    name: 'Comms Deck',    x: 14, y: 1,  w: 5, h: 5 },
+  { id: 'drones',   name: 'Drone Bay',     x: 7,  y: 14, w: 6, h: 3 },
+];
+
+// Door lock types:
+//   open   - always open
+//   power  - opens automatically once the station has any power
+//   repair - the engineer must repair it (pays `cost`)
+//   flag   - opens automatically when state.flags[flag] is set
+//   future - sealed until a future milestone
+export const DOORS = [
+  { id: 'cargo',    x: 6,  y: 10, rooms: ['core', 'cargo'],    lock: { type: 'open' } },
+  { id: 'workshop', x: 10, y: 6,  rooms: ['core', 'workshop'], lock: { type: 'power' } },
+  { id: 'solar',    x: 13, y: 10, rooms: ['core', 'solar'],    lock: { type: 'repair', cost: { parts: 1 } } },
+  { id: 'comms',    x: 16, y: 6,  rooms: ['solar', 'comms'],   lock: { type: 'flag', flag: 'solarOnline' } },
+  { id: 'drones',   x: 10, y: 13, rooms: ['core', 'drones'],   lock: { type: 'future', label: 'Milestone 0.4' } },
+];
+
+// Machines block their tile and are used from an adjacent tile.
+//   cost      - resources spent to restore it
+//   power     - power it draws once restored (needs that much free power)
+//   powerCap  - power it adds once restored
+//   reward    - resources granted once (lockers)
+//   flag      - state flag set when restored
+export const MACHINES = [
+  {
+    id: 'reactor', kind: 'reactor', name: 'Core Reactor', room: 'core', x: 9, y: 9,
+    cost: { scrap: 6 }, powerCap: 4, verb: 'Repair reactor',
+    desc: 'The station\'s heart, cold and cracked. Patch it with scrap to restore power.',
+    doneDesc: 'Humming steadily. Restored machines draw from its power output.',
+  },
+  {
+    id: 'recycler', kind: 'recycler', name: 'Scrap Recycler', room: 'cargo', x: 1, y: 7,
+    cost: { scrap: 5 }, power: 1, verb: 'Restore recycler',
+    desc: 'Grinds hull fragments into usable scrap. Once running it fills its hopper on its own.',
+    doneDesc: 'Slowly fills its hopper with scrap, even while you are away. Tap it to collect.',
+  },
+  {
+    id: 'fabricator', kind: 'fabricator', name: 'Fabricator', room: 'workshop', x: 9, y: 2,
+    cost: { scrap: 6 }, power: 1, verb: 'Restore fabricator',
+    desc: 'A precision fabricator. Turns scrap into machine parts.',
+    doneDesc: 'Converts 3 scrap into 1 part. You can queue several jobs.',
+  },
+  {
+    id: 'locker', kind: 'locker', name: 'Supply Locker', room: 'workshop', x: 12, y: 1,
+    cost: {}, reward: { parts: 1, scrap: 3 }, verb: 'Force open',
+    desc: 'A sealed crew locker. Something rattles inside.',
+    doneDesc: 'Empty now, apart from a faded crew photo.',
+  },
+  {
+    id: 'solar', kind: 'solar', name: 'Solar Array Control', room: 'solar', x: 18, y: 10,
+    cost: { parts: 2, scrap: 2 }, powerCap: 3, flag: 'solarOnline', verb: 'Realign array',
+    desc: 'Controls the solar wings outside. They are folded and misaligned.',
+    doneDesc: 'Solar wings deployed. Adds 3 power to the grid.',
+  },
+  {
+    id: 'comms', kind: 'comms', name: 'Long-Range Array', room: 'comms', x: 16, y: 2,
+    cost: { parts: 3, scrap: 6 }, power: 3, flag: 'signal', verb: 'Restore array',
+    desc: 'A deep-space dish. If anyone is still out there, this is how you would hear them.',
+    doneDesc: 'Locked onto a faint, repeating signal from the asteroid field.',
+  },
+];
+
+export const DEBRIS = [
+  // Reactor Core — enough for the first repair
+  { id: 'c1', x: 7,  y: 7,  scrap: 2 },
+  { id: 'c2', x: 12, y: 8,  scrap: 2 },
+  { id: 'c3', x: 11, y: 12, scrap: 2 },
+  { id: 'c4', x: 7,  y: 12, scrap: 2 },
+  // Cargo Hold
+  { id: 'h1', x: 2, y: 8,  scrap: 3 },
+  { id: 'h2', x: 4, y: 9,  scrap: 2 },
+  { id: 'h3', x: 1, y: 11, scrap: 2 },
+  { id: 'h4', x: 3, y: 12, scrap: 4, big: true },
+  { id: 'h5', x: 5, y: 7,  scrap: 2 },
+  { id: 'h6', x: 2, y: 10, scrap: 3 },
+  // Workshop
+  { id: 'w1', x: 7,  y: 1, scrap: 2 },
+  { id: 'w2', x: 12, y: 3, scrap: 3 },
+  { id: 'w3', x: 8,  y: 5, scrap: 2 },
+  // Solar Gallery
+  { id: 's1', x: 14, y: 8,  scrap: 3 },
+  { id: 's2', x: 17, y: 12, scrap: 3, big: true },
+  { id: 's3', x: 15, y: 11, scrap: 2 },
+  // Comms Deck
+  { id: 'm1', x: 14, y: 4, scrap: 2 },
+  { id: 'm2', x: 18, y: 1, scrap: 2 },
+];
+
+// Production tuning
+export const RECYCLE_INTERVAL = 6;   // seconds per scrap
+export const HOPPER_CAP = 8;
+export const CRAFT_TIME = 3;         // seconds per part
+export const CRAFT_COST = { scrap: 3 };
+export const CRAFT_QUEUE_MAX = 5;
+export const OFFLINE_CAP_SECONDS = 8 * 3600;
+
+// How long the engineer works on each kind of interaction (seconds)
+export const WORK_TIME = { debris: 0.55, big: 0.9, restore: 1.1, collect: 0.3, craft: 0.35, locker: 0.7, door: 1.0, info: 0 };
+
+// The mission chain shown in the HUD. Completion logic lives in systems.js.
+export const OBJECTIVES = [
+  { id: 'reactor',    title: 'Restart the reactor',          detail: 'Salvage 6 scrap from the debris around you, then repair the reactor.' },
+  { id: 'recycler',   title: 'Restore the scrap recycler',   detail: 'It\'s in the Cargo Hold to the west. Costs 5 scrap and draws 1 power.' },
+  { id: 'fabricator', title: 'Restore the fabricator',       detail: 'Power has unsealed the Workshop to the north. Costs 6 scrap.' },
+  { id: 'bulkhead',   title: 'Unjam the east bulkhead',      detail: 'Fabricate 1 part, then repair the bulkhead east of the reactor.' },
+  { id: 'solar',      title: 'Bring the solar array online', detail: 'Realign the solar wings for 2 parts and 2 scrap. Adds 3 power.' },
+  { id: 'comms',      title: 'Restore long-range comms',     detail: 'Costs 3 parts and 6 scrap, and draws 3 power. Check your power budget.' },
+  { id: 'done',       title: 'Signal acquired',              detail: 'Something is out there. The Drone Bay opens in milestone 0.4.' },
+];

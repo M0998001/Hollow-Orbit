@@ -1,0 +1,41 @@
+# Hollow Orbit — guide for AI collaborators
+
+This file is the shared rulebook for every AI agent that works on this repo, including Claude, ChatGPT/Codex and others. Read it before you change anything. `CLAUDE.md` points here.
+
+## What the game is
+An isometric, browser-based space-station restoration game. The target device is **iPhone Safari**, played full-screen from the home screen. Desktop is supported too. Players wake alone on a derelict station, salvage scrap, restore machines room by room, and uncover a story that leads to drones, asteroid expeditions, tower defense and alien companions (see the roadmap in `README.md`).
+
+**Design pillars**
+1. **Always a clear next step.** The objective card and gold beacon must never point at nothing.
+2. **Every tap feels good.** Give immediate feedback: sound, particles, floating numbers, lighting.
+3. **Short sessions, reasons to return.** Machines keep producing while the player is away.
+4. **Mobile first.** Make thumb-sized targets, put no essential info only on hover, and respect safe areas.
+
+## Tech rules
+- Plain HTML/CSS/JavaScript with **ES modules** and **no build step or runtime dependencies**. GitHub Pages serves the repo root.
+- Game logic must stay **pure and DOM-free** (`src/data.js`, `src/map.js`, `src/state.js`, `src/systems.js`), so that it can be unit tested in Node.
+- Rendering (`render.js`), DOM (`ui.js`), audio (`audio.js`) and the loop (`main.js`) must not contain game rules.
+- New content (rooms, machines, debris, objectives) goes in `src/data.js` first. Only touch the engine if the data model can't express it.
+- When you change the save shape, bump `STATE_VERSION`/`SAVE_KEY` in `state.js` and keep `sanitize()` defensive.
+- Bump the `?v=` query strings in `index.html` with each release, so iOS doesn't serve stale files.
+
+## File map
+| File | Purpose |
+| --- | --- |
+| `src/data.js` | Map layout, rooms, doors, machines, debris, tuning numbers, objectives |
+| `src/map.js` | Tile grid, passability, BFS pathfinding |
+| `src/state.js` | State shape, save/load/validation (localStorage) |
+| `src/systems.js` | Rules: interactions, power, production, doors, objectives, inspector text |
+| `src/render.js` | Canvas isometric renderer, lighting, effects, tap hit-testing |
+| `src/ui.js` | HUD: resources, objective card, inspector, toasts, menus |
+| `src/audio.js` | Synthesized sound effects (Web Audio) |
+| `src/main.js` | Game loop, engineer movement, input, event → feedback |
+| `tests/*.test.js` | Node tests, including an autoplay that must finish the milestone |
+
+## Workflow
+- Run `npm test` (Node 20+, no install needed) before every commit. The **autoplay test must pass**, which proves the game can't soft-lock.
+- To play locally, run `npm run serve` and open http://localhost:8000. ES modules don't load from `file://`.
+- Keep commits focused, with messages like `feat: …`, `fix: …`, `docs: …`.
+- Larger features go on a branch with a pull request. Small fixes can go straight to `main`.
+- When reviewing another agent's PR, check it against the pillars and tech rules above, run the tests, and play it on a phone-sized viewport.
+- Update `README.md` (player-facing) and this file (contributor-facing) when behaviour or structure changes.

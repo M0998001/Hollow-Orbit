@@ -2,83 +2,94 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#080f1f" />
-  <meta name="description" content="Hollow Orbit — reclaim a derelict station one repair at a time." />
-  <title>Hollow Orbit · Station Operations 0.2.1</title>
-  <link rel="stylesheet" href="style.css?v=021" />
-  <script src="game.js?v=021" defer></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#070b19" />
+  <meta name="description" content="Hollow Orbit: reclaim a derelict space station one repair at a time." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Hollow Orbit" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icons/icon-180.png" />
+  <link rel="icon" href="icons/icon-192.png" />
+  <title>Hollow Orbit</title>
+  <link rel="stylesheet" href="css/style.css?v=030" />
+  <script type="module" src="src/main.js?v=030"></script>
 </head>
 <body>
-  <main class="app-shell">
-    <header class="app-header">
-      <div class="identity">
-        <div class="identity-mark" aria-hidden="true">✦</div>
-        <div>
-          <div class="eyebrow">SECTOR 07 / RESTORATION PROTOCOL</div>
-          <h1>HOLLOW <span>ORBIT</span> <small>ALPHA 0.2.1</small></h1>
-        </div>
+  <canvas id="game" aria-label="Station deck. Tap the floor to walk; tap debris, machines or doors to interact." tabindex="0"></canvas>
+
+  <div class="hud">
+    <header class="topbar" id="topbar">
+      <div class="brand">HOLLOW <b>ORBIT</b><small>0.3</small></div>
+      <div class="resources">
+        <div class="chip" id="chipScrap" title="Scrap"><i>⬡</i><b id="scrap">0</b></div>
+        <div class="chip" id="chipParts" title="Parts"><i>⚙︎</i><b id="parts">0</b></div>
+        <div class="chip power" id="chipPower" title="Power in use / available"><i>⚡︎</i><b id="power">0/0</b></div>
       </div>
-      <div class="header-tools">
-        <div class="stat-chip" aria-label="Available scrap">
-          <span class="stat-symbol" aria-hidden="true">⬡</span>
-          <div><span class="stat-label">SCRAP</span><strong id="scrapCount">0</strong></div>
-        </div>
-        <div class="stat-chip power-chip" aria-label="Station power status">
-          <span class="power-orb" id="headerPowerLed" aria-hidden="true"></span>
-          <div><span class="stat-label">REACTOR</span><strong id="powerReadout">OFFLINE</strong></div>
-        </div>
-        <button id="resetButton" class="reset-button" type="button" title="Start a new salvage run">↺ <span>Restart</span></button>
-      </div>
+      <button class="icon-btn" id="menuBtn" type="button" aria-label="Menu">☰</button>
     </header>
 
-    <div class="workbench">
-      <section class="scene-column" aria-label="Station deck">
-        <div class="scene-header">
-          <div><span class="status-pip"></span><strong>STATION DECK</strong><span class="scene-subtitle"> / LOWER SERVICE RING</span></div>
-          <span class="scene-build">LIVE FEED <span aria-hidden="true">●</span></span>
+    <section class="objective" id="objective" aria-live="polite">
+      <div class="obj-kicker"><span>OBJECTIVE</span><span id="objStep">1 / 6</span></div>
+      <div class="obj-title" id="objTitle">Restart the reactor</div>
+      <div class="obj-detail" id="objDetail"></div>
+      <div class="obj-progress" id="objProgress"></div>
+    </section>
+
+    <div class="banner" id="banner" aria-hidden="true"><span id="bannerName"></span><small id="bannerSub"></small></div>
+
+    <div class="bottom" id="bottom">
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      <section class="inspector" id="inspector" hidden>
+        <div class="insp-head">
+          <span class="insp-kind" id="inspKind">SYSTEM</span>
+          <button class="insp-close" id="inspClose" type="button" aria-label="Close">✕</button>
         </div>
-        <div class="viewport">
-          <canvas id="game" aria-label="Interactive station deck. Tap the floor to walk your engineer. Tap debris, the reactor or the terminal to interact." tabindex="0"></canvas>
-          <div class="scene-corner" aria-hidden="true"><span>CAM 01</span><span>ISO / TACTICAL</span></div>
-          <div class="scene-hint" id="controlHint">TAP A FLOOR TILE TO MOVE · TAP DEBRIS TO SALVAGE</div>
-        </div>
-        <div class="scene-footer">
-          <div class="status-line"><span class="status-led" id="statusLed"></span><span id="stationStatus">Station systems offline</span></div>
-          <div class="message-line"><span class="message-symbol" aria-hidden="true">✦</span><span id="message" role="status" aria-live="polite">Welcome aboard. Select a glowing debris pile to begin.</span></div>
-        </div>
+        <h2 id="inspTitle"></h2>
+        <p id="inspDesc"></p>
+        <div class="insp-meta" id="inspMeta"></div>
+        <button class="action" id="inspAction" type="button"></button>
       </section>
-
-      <aside class="dashboard" aria-label="Station operations dashboard">
-        <section class="panel mission-panel">
-          <div class="panel-kicker"><span>ACTIVE OBJECTIVE</span><span class="mission-number">01 / RESTORE POWER</span></div>
-          <h2 id="objective">Salvage the service deck</h2>
-          <p class="panel-description" id="progress">0 of 3 debris piles cleared</p>
-          <div class="progress-track" role="progressbar" aria-label="Mission progress" aria-valuemin="0" aria-valuemax="4" aria-valuenow="0" id="missionBar"><span id="progressFill"></span></div>
-          <div class="mission-steps">
-            <div id="salvageStep" class="mission-step"><span class="step-mark" aria-hidden="true">1</span><div><strong>Recover scrap</strong><small id="salvageDetail">Clear the 3 glowing debris piles</small></div></div>
-            <div id="reactorStep" class="mission-step"><span class="step-mark" aria-hidden="true">2</span><div><strong>Restart the reactor</strong><small>Approach and spend 6 scrap</small></div></div>
-          </div>
-        </section>
-
-        <section class="panel inspector-panel" aria-live="polite">
-          <div class="panel-kicker"><span>CONTEXT / SELECTED TARGET</span><span id="targetKind" class="context-chip">CREW</span></div>
-          <h2 id="targetTitle">Your engineer</h2>
-          <p id="targetDescription" class="panel-description">The station's first crew member. Tap the deck to walk, or tap an object to approach and interact.</p>
-          <div id="targetMeta" class="target-meta">STATUS · READY</div>
-          <button id="actionButton" class="action-button" type="button">Find engineer</button>
-        </section>
-
-        <section class="panel systems-panel">
-          <div class="panel-kicker"><span>STATION SYSTEMS</span><span>STATUS</span></div>
-          <div class="system-row"><span><i class="system-icon reactor-icon" aria-hidden="true">◈</i> Core reactor</span><strong id="coreState" class="system-state critical">OFFLINE</strong></div>
-          <div class="system-row"><span><i class="system-icon" aria-hidden="true">◇</i> Maintenance drones</span><span class="system-state dormant">LOCKED</span></div>
-          <div class="system-row"><span><i class="system-icon" aria-hidden="true">✧</i> Expedition hangar</span><span class="system-state dormant">LOCKED</span></div>
-        </section>
-
-        <div class="footnote"><span class="tiny-signal" aria-hidden="true">◉</span> ALL PROGRESS SAVED LOCALLY ON THIS DEVICE</div>
-      </aside>
     </div>
-  </main>
+  </div>
+
+  <div class="sheet" id="menu" hidden>
+    <div class="sheet-card">
+      <h2>Station menu</h2>
+      <button class="sheet-btn" id="soundBtn" type="button">Sound: on</button>
+      <button class="sheet-btn" id="howBtn" type="button">How to play</button>
+      <button class="sheet-btn danger" id="restartBtn" type="button">Restart station</button>
+      <button class="sheet-btn ghost" id="menuClose" type="button">Back to game</button>
+      <p class="sheet-note">Progress is saved automatically on this device.</p>
+    </div>
+  </div>
+
+  <div class="sheet" id="intro" hidden>
+    <div class="sheet-card story">
+      <div class="kicker">SECTOR 07 · UNKNOWN ORBIT</div>
+      <h2>You wake alone.</h2>
+      <p>Hollow Orbit is dark and cold, and the crew is gone. Emergency systems are failing. Only the reactor's red glow cuts through the black.</p>
+      <p>Salvage what you can. Bring the station back to life, one system at a time.</p>
+      <ul class="howto">
+        <li><b>Tap the floor</b> to walk.</li>
+        <li><b>Tap debris</b> to salvage scrap.</li>
+        <li><b>Tap machines and doors</b> to repair them.</li>
+        <li>Follow the <b class="gold">gold marker</b> if you get lost.</li>
+      </ul>
+      <button class="action big" id="introStart" type="button">Begin</button>
+    </div>
+  </div>
+
+  <div class="sheet" id="complete" hidden>
+    <div class="sheet-card story">
+      <div class="kicker">LONG-RANGE ARRAY · SIGNAL LOCKED</div>
+      <h2>You're not alone out here.</h2>
+      <p>A faint pulse is repeating from deep inside the asteroid field. It's not a distress call. It sounds more like something <i>waiting</i>.</p>
+      <p>Behind the sealed Drone Bay doors, the dormant drones have started blinking.</p>
+      <p class="muted">You've finished milestone 0.3. Drones and the first expedition are coming next. Your recycler keeps running while you're away.</p>
+      <button class="action big" id="completeClose" type="button">Keep exploring</button>
+    </div>
+  </div>
 </body>
 </html>

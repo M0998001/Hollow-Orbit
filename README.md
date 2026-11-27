@@ -1,72 +1,52 @@
 # Hollow Orbit
 
-A browser-based, isometric space-station restoration game, built in small, playable milestones.
+A browser-based isometric game about reclaiming a derelict space station, one repair at a time. It's built for iPhone first.
 
-## Current milestone: 0.2.1 — Visible engineer and station operations UI
+**Play:** https://m0998001.github.io/Hollow-Orbit/ (once GitHub Pages is enabled; see below)
 
-The playable prototype includes:
-- High-contrast, larger engineer with a persistent **YOU** identifier
-- A mobile camera that follows the engineer while keeping the game canvas interactive
-- A station operations dashboard with mission steps, progress bar, resource inventory, power state, and selected-target inspector
-- Context-sensitive action button for moving, salvaging, reactor repair, and terminal inspection
-- On-canvas keyboard arrow movement (desktop)
-- Tap-to-move engineer controls on desktop, iPhone, and iPad
-- Obstacle-aware shortest-path movement and animated walking
-- Walk-to-interact behavior for debris, reactor, and terminal
-- An isometric view of a damaged space-station deck
-- Three salvageable debris piles, each worth **2 scrap**
-- A reactor repair that costs **6 scrap**
-- Touch and mouse interaction
-- Browser-local save progress, including the engineer's position, and a Restart button
-- Compatibility with milestone 0.1 saves
+On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
-**Play locally:** open `index.html` in your browser, or serve these files with any static web server. No libraries, installs, or build tools are required.
+## Milestone 0.3: The Station Wakes
 
-### How to play
-1. Find the engineer by looking for the bright **▼ YOU** label. On a narrow screen, the camera stays centered on your engineer. The **Locate engineer** button also highlights them.
-2. Tap or click an empty floor tile to direct your engineer there.
-3. Tap or click each glowing debris pile. Your engineer walks to it and collects **2 scrap**.
-4. Once you have **6 scrap**, tap the red central reactor. Your engineer walks to it and makes the repair.
-5. Tap the station terminal to inspect it, or explore the deck.
-6. Use **Restart** to reset the game.
+You wake alone on a dark station. Salvage scrap, restart the reactor, and bring six rooms back to life:
 
-## Publish on GitHub Pages
+- **Reactor Core:** the starting room. Repair the reactor to bring power back.
+- **Cargo Hold:** the most salvage, plus a **recycler** that keeps producing scrap, even while you're away.
+- **Workshop:** the **fabricator** turns 3 scrap into 1 part, and there's a locked supply locker to break open.
+- **Solar Gallery:** behind a jammed bulkhead. Realigning the solar wings adds power.
+- **Comms Deck:** the long-range array, which ends the milestone with a story beat.
+- **Drone Bay:** sealed until 0.4, with something blinking inside.
 
-1. Open [Settings → Pages](https://github.com/M0998001/Hollow-Orbit/settings/pages).
-2. Under **Build and deployment**, select **Deploy from a branch**.
-3. Set branch to **main** and folder to **/(root)**, then click **Save**.
-4. After GitHub confirms the deployment, play at **https://m0998001.github.io/Hollow-Orbit/**.
+**Power is a budget.** The reactor gives 4 power, and every restored machine draws some of it. You'll need the solar array before comms will fit.
 
-The URL above is the intended Pages address; it may not work until Pages is enabled and the first deployment finishes.
+**Controls:** tap the floor to walk. Tap debris, machines or doors to walk over and use them. Follow the **gold marker** (or the edge arrow) to find your next goal. On desktop, the arrow keys/WASD and Enter also work.
 
-## Next milestones
+Progress saves automatically on the device. To reset, use **☰ → Restart station**.
+
+## Roadmap
 
 | Version | Focus |
 | --- | --- |
-| 0.2 | ✅ Engineer movement and mobile-friendly controls |
-| 0.3 | Repairable rooms and station upgrades |
-| 0.4 | Maintenance drone automation |
-| 0.5 | First interactive asteroid expedition |
+| 0.2 | ✅ Engineer movement and touch controls |
+| 0.3 | ✅ Multi-room station, power budget, recycler, fabricator, story intro and ending |
+| 0.4 | Maintenance drones: automate salvage and collection |
+| 0.5 | First asteroid expedition, following the signal |
 | 0.6 | Tower defense prototype |
 | 0.7 | Alien egg hatching and companion abilities |
 
-## Project structure
+## Development
 
-- `index.html` — page layout and game UI
-- `style.css` — responsive styles
-- `game.js` — simulation, drawing, interactions, and saving
+No build step or dependencies are needed.
 
-Game progress is saved in the browser's local storage, not in GitHub or across devices. The game is designed for browsers first, with iOS-friendly design decisions throughout.
+```bash
+npm run serve   # then open http://localhost:8000
+npm test        # rules + an autoplay that must finish the milestone
+```
 
-## Notes for testing
+The code layout and the collaboration rules for AI agents are in [AGENTS.md](AGENTS.md). The previous 0.2.1 prototype is kept on the `archive-v0.2.1` branch.
 
-- Test movement by tapping several distant tiles while the engineer is walking; the route should change without teleporting.
-- Uncollected debris, the reactor, and the station terminal block movement; the engineer approaches them from an adjacent tile to interact.
-- Reload after moving to confirm the engineer reappears at the last completed tile.
-- Progress is local to the browser/device and can be reset using **Restart**.
+## Publish on GitHub Pages
 
-## Visibility and browser troubleshooting
-
-The 0.2.1 interface replaces the older screen-overlay UI. Its scripts and styles use versioned URLs to avoid stale GitHub Pages caches. If the interface still looks like version 0.2, hard-reload the website or open it in a private browser window. The top-left title should show **ALPHA 0.2.1**.
-
-Gameplay checks run during this update covered rendering the player marker, movement, salvage, reactor repair, mission progress, restart, an older save, and small-screen initialization. These are simulated checks; the game should also be reviewed visually on an actual phone and desktop browser.
+1. Open **Settings → Pages**.
+2. Under **Build and deployment**, choose **Deploy from a branch**, then **main** and **/(root)**, and click **Save**.
+3. After a minute, the game is live at https://m0998001.github.io/Hollow-Orbit/.

@@ -1,0 +1,85 @@
+// Station grid: tiles, rooms, passability and pathfinding. No DOM access.
+import { MAP_W, MAP_H, ROOMS, DOORS, MACHINES, DEBRIS } from './data.js';
+
+export const VOID = 0, FLOOR = 1, WALL = 2, DOOR = 3;
+
+const tiles = new Uint8Array(MAP_W * MAP_H);
+const roomIds = new Array(MAP_W * MAP_H).fill(null);
+const idx = (x, y) => y * MAP_W + x;
+
+for (const room of ROOMS) {
+  for (let y = room.y - 1; y <= room.y + room.h; y++) {
+    for (let x = room.x - 1; x <= room.x + room.w; x++) {
+      if (!inBounds(x, y)) continue;
+      const inside = x >= room.x && x < room.x + room.w && y >= room.y && y < room.y + room.h;
+      if (inside) { tiles[idx(x, y)] = FLOOR; roomIds[idx(x, y)] = room.id; }
+      else if (tiles[idx(x, y)] !== FLOOR) tiles[idx(x, y)] = WALL;
+    }
+  }
+}
+for (const door of DOORS) tiles[idx(door.x, door.y)] = DOOR;
+
+export function inBounds(x, y) {
+  return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < MAP_W && y < MAP_H;
+}
+export function tileAt(x, y) { return inBounds(x, y) ? tiles[idx(x, y)] : VOID; }
+export function roomAt(x, y) { return inBounds(x, y) ? roomIds[idx(x, y)] : null; }
+export function doorAt(x, y) { return DOORS.find(d => d.x === x && d.y === y) || null; }
+export function machineAt(x, y) { return MACHINES.find(m => m.x === x && m.y === y) || null; }
+export function debrisAt(x, y, state) {
+  return DEBRIS.find(d => d.x === x && d.y === y && !state.cleared.includes(d.id)) || null;
+}
+
+export function isDoorOpen(state, door) {
+  return door.lock.type === 'open' || Boolean(state.doors[door.id]);
+}
+
+/** Can the engineer stand on this tile right now? */
+export function passable(state, x, y) {
+  const t = tileAt(x, y);
+  if (t === FLOOR) return !machineAt(x, y) && !debrisAt(x, y, state);
+  if (t === DOOR) return isDoorOpen(state, doorAt(x, y));
+  return false;
+}
+
+const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+/** Breadth-first shortest path. Returns an array of tiles including start, or null. */
+export function findPath(state, start, goal) {
+  if (!passable(state, goal.x, goal.y)) return null;
+  const key = (x, y) => y * MAP_W + x;
+  const came = new Map([[key(start.x, start.y), null]]);
+  const queue = [start];
+  for (let i = 0; i < queue.length; i++) {
+    const cur = queue[i];
+    if (cur.x === goal.x && cur.y === goal.y) {
+      const path = [];
+      for (let c = cur; c; c = came.get(key(c.x, c.y))) path.push({ x: c.x, y: c.y });
+      return path.reverse();
+    }
+    for (const [dx, dy] of DIRS) {
+      const nx = cur.x + dx, ny = cur.y + dy;
+      if (!came.has(key(nx, ny)) && passable(state, nx, ny)) {
+        came.set(key(nx, ny), cur);
+        queue.push({ x: nx, y: ny });
+      }
+    }
+  }
+  return null;
+}
+
+/** Shortest path to any tile next to a (blocked) target tile. */
+export function pathToAdjacent(state, start, target) {
+  let best = null;
+  for (const [dx, dy] of DIRS) {
+    const spot = { x: target.x + dx, y: target.y + dy };
+    if (spot.x === start.x && spot.y === start.y) return [{ x: start.x, y: start.y }];
+    const path = findPath(state, start, spot);
+    if (path && (!best || path.length < best.length)) best = path;
+  }
+  return best;
+}
+
+export function isAdjacent(a, b) {
+  return Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1;
+}

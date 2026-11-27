@@ -1,0 +1,277 @@
+// Entry point: owns the game loop and connects state, input, renderer, HUD and audio.
+import { ROOMS } from './data.js';
+import { load, save, clear, newState } from './state.js';
+import { findPath, pathToAdjacent, isAdjacent, passable, roomAt } from './map.js';
+import {
+  interact, tick, syncDoors, applyOffline, workTime, targetPos, isInteractive,
+  objectiveTarget, roomLit, currentObjective, describe,
+} from './systems.js';
+import { createRenderer } from './render.js';
+import { createUI } from './ui.js';
+import { sfx, unlock, isMuted, setMuted } from './audio.js';
+
+const storage = (() => { try { return window.localStorage; } catch (_) { return null; } })();
+const canvas = document.getElementById('game');
+
+let state = load(storage);
+const offline = applyOffline(state);
+syncDoors(state);
+
+const eng = makeEngineer(state.player);
+let selection = null;
+let lastRoom = null;
+let lastBeacon = null;
+let dirty = false, saveClock = 0, lastT = 0, workFx = 0, completeTimer = null;
+
+function makeEngineer(tile) {
+  return { x: tile.x, y: tile.y, tile: { ...tile }, path: [], pending: null, work: null, facing: 1 };
+}
+
+const renderer = createRenderer(canvas);
+const ui = createUI({
+  onAction: () => { if (selection) useTarget(selection, true); },
+  onDeselect: () => { selection = null; },
+  onToggleSound: () => { setMuted(!isMuted()); ui.setSound(!isMuted()); },
+  onRestart: restart,
+  onIntroClosed: () => { unlock(); state.introSeen = true; persist(); },
+  onLayout: () => requestAnimationFrame(() => renderer.resize(ui.insets())),
+});
+ui.setSound(!isMuted());
+
+// ---------- persistence ----------
+function persist() { state.player = { ...eng.tile }; save(storage, state); dirty = false; }
+function restart() {
+  clear(storage);
+  state = newState();
+  state.introSeen = true;
+  Object.assign(eng, makeEngineer(state.player));
+  selection = null; lastRoom = null;
+  ui.resetCache();
+  persist();
+  ui.toast('Station reset. Emergency power only.');
+}
+
+// ---------- movement ----------
+function anchorTile() { return eng.path.length ? eng.path[0] : { ...eng.tile }; }
+
+function setRoute(route) {
+  const moving = eng.path.length > 0;
+  eng.path = moving ? [eng.path[0], ...route.slice(1)] : route.slice(1);
+}
+
+function walkTo(tile) {
+  eng.work = null; eng.pending = null;
+  const route = findPath(state, anchorTile(), tile);
+  if (!route) { ui.toast("Can't get there.", 'error'); sfx.error(); return false; }
+  setRoute(route);
+  return true;
+}
+
+/** Tap or action button on an interactable. */
+function useTarget(target, fromButton = false) {
+  if (!isInteractive(state, target)) return;
+  selection = target;
+  const time = workTime(state, target);
+  if (time === 0) {
+    // Nothing to do there yet: explain instead of walking over.
+    const result = interact(state, target);
+    handleEvents(result.events);
+    ui.toast(result.message, result.ok ? '' : 'error');
+    if (!result.events.some(e => e.type === 'error')) sfx.tap();
+    return;
+  }
+  sfx.tap();
+  const pos = targetPos(target);
+  if (!eng.path.length && isAdjacent(eng.tile, pos)) {
+    if (eng.work && sameTarget(eng.work.target, target)) return;
+    startWork(target);
+    return;
+  }
+  eng.work = null;
+  const route = pathToAdjacent(state, anchorTile(), pos);
+  if (!route) { ui.toast("Can't find a way there yet.", 'error'); sfx.error(); return; }
+  setRoute(route);
+  eng.pending = target;
+  if (!fromButton && !eng.path.length) startWork(target);
+}
+
+const sameTarget = (a, b) => a && b && a.type === b.type && a.id === b.id;
+
+function startWork(target) {
+  const pos = targetPos(target);
+  face(pos.x - eng.tile.x, pos.y - eng.tile.y);
+  const dur = workTime(state, target);
+  if (dur <= 0) { resolve(target); return; }
+  eng.work = { target, t: 0, dur };
+}
+
+function resolve(target) {
+  eng.work = null;
+  const result = interact(state, target);
+  handleEvents(result.events);
+  handleEvents(syncDoors(state));
+  ui.toast(result.message, result.ok ? 'good' : 'error');
+  if (sameTarget(selection, target) && (!isInteractive(state, target) || (result.ok && !describe(state, target)?.repeatable))) selection = null;
+  persist();
+}
+
+function face(dx, dy) {
+  const sx = dx - dy; // screen-space x direction
+  if (Math.abs(sx) > 0.01) eng.facing = sx > 0 ? 1 : -1;
+}
+
+function updateMovement(dt) {
+  let budget = dt * 3.2; // tiles per second
+  while (budget > 0 && eng.path.length) {
+    const next = eng.path[0];
+    const dx = next.x - eng.x, dy = next.y - eng.y;
+    const dist = Math.hypot(dx, dy);
+    face(dx, dy);
+    if (dist <= budget + 1e-6) {
+      eng.x = next.x; eng.y = next.y; eng.tile = { x: next.x, y: next.y };
+      eng.path.shift(); budget -= dist;
+      sfx.step();
+      dirty = true;
+      // A door could have closed or debris may block: re-check the route.
+      if (eng.path.length && !passable(state, eng.path[0].x, eng.path[0].y)) eng.path = [];
+    } else {
+      eng.x += dx / dist * budget; eng.y += dy / dist * budget; budget = 0;
+    }
+  }
+  if (!eng.path.length && eng.pending) {
+    const target = eng.pending; eng.pending = null;
+    if (isInteractive(state, target) && isAdjacent(eng.tile, targetPos(target))) startWork(target);
+  }
+}
+
+function updateWork(dt) {
+  if (!eng.work) return;
+  eng.work.t += dt;
+  workFx -= dt;
+  if (workFx <= 0) {
+    workFx = 0.09;
+    const p = targetPos(eng.work.target);
+    renderer.fx.burst(p, eng.work.target.type === 'debris' ? '#ffd58a' : '#9ff7ff', 2);
+    sfx.work();
+  }
+  if (eng.work.t >= eng.work.dur) resolve(eng.work.target);
+}
+
+// ---------- events → feedback ----------
+const DOOR_MESSAGES = {
+  workshop: 'The Workshop door grinds open to the north.',
+  comms: 'Comms Deck pressure lock released, to the north of the solar gallery.',
+};
+function handleEvents(events) {
+  for (const e of events) {
+    switch (e.type) {
+      case 'gain':
+        renderer.fx.floater(e.at, e.res === 'parts' ? `+${e.amount} ⚙︎` : `+${e.amount} ⬡`, e.res === 'parts' ? '#a9d4ff' : '#ffd58a');
+        renderer.fx.burst(e.at, e.res === 'parts' ? '#a9d4ff' : '#ffd58a', 10);
+        e.res === 'parts' ? sfx.part() : sfx.gain();
+        break;
+      case 'restore':
+        renderer.fx.ring(e.at); renderer.fx.burst(e.at, '#8ff5e1', 24); renderer.fx.addShake(3);
+        sfx.restore();
+        break;
+      case 'power':
+        renderer.fx.floater(e.at, `+${e.amount} ⚡︎`, '#7ff3dc'); renderer.fx.addShake(7);
+        sfx.power();
+        break;
+      case 'door':
+        renderer.fx.ring(e.at, '#9fc4ff'); sfx.door();
+        if (DOOR_MESSAGES[e.id]) setTimeout(() => ui.toast(DOOR_MESSAGES[e.id], 'good'), 2600);
+        break;
+      case 'error': sfx.error(); break;
+      case 'craftQueued': renderer.fx.burst(e.at, '#9ff7ff', 6); break;
+      case 'complete':
+        if (!state.completeSeen) {
+          state.completeSeen = true;
+          clearTimeout(completeTimer);
+          completeTimer = setTimeout(() => { sfx.complete(); ui.showComplete(); }, 2400);
+        }
+        break;
+      default: break;
+    }
+  }
+}
+
+// ---------- input ----------
+canvas.addEventListener('pointerdown', e => {
+  if (e.cancelable) e.preventDefault();
+  unlock();
+  canvas.focus({ preventScroll: true });
+  const hit = renderer.pick(e.clientX, e.clientY, state);
+  if (hit?.target) { useTarget(hit.target); return; }
+  if (hit?.tile) {
+    selection = null;
+    if (passable(state, hit.tile.x, hit.tile.y)) { walkTo(hit.tile); sfx.tap(); }
+  }
+});
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('keydown', e => {
+  if (ui.modalOpen()) return;
+  const dir = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0] }[e.key];
+  if (dir) {
+    e.preventDefault();
+    const from = anchorTile();
+    const next = { x: from.x + dir[0], y: from.y + dir[1] };
+    if (passable(state, next.x, next.y)) { selection = null; walkTo(next); }
+  } else if ((e.key === 'Enter' || e.key === ' ') && selection) {
+    e.preventDefault(); useTarget(selection, true);
+  } else if (e.key === 'Escape') selection = null;
+});
+
+window.addEventListener('resize', () => renderer.resize(ui.insets()));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) persist();
+  else {
+    const got = applyOffline(state);
+    if (got?.hopper) ui.toast(`While you were away the recycler produced ${got.hopper} scrap.`, 'good');
+    lastT = 0;
+  }
+});
+window.addEventListener('pagehide', persist);
+
+// ---------- loop ----------
+function frame(t) {
+  const dt = lastT ? Math.min(0.05, (t - lastT) / 1000) : 0;
+  lastT = t;
+
+  updateWork(dt);
+  updateMovement(dt);
+  handleEvents(tick(state, dt));
+  handleEvents(syncDoors(state));
+
+  const room = roomAt(eng.tile.x, eng.tile.y);
+  if (room && room !== lastRoom) {
+    if (lastRoom !== null) {
+      const r = ROOMS.find(rr => rr.id === room);
+      ui.banner(r.name, roomLit(state, room) ? 'Systems powered' : 'No power');
+    }
+    lastRoom = room;
+  }
+
+  saveClock += dt;
+  if (dirty && saveClock > 3) { persist(); saveClock = 0; }
+
+  const beacon = currentObjective(state).id === 'done' ? null : objectiveTarget(state, eng.tile);
+  lastBeacon = beacon;
+  renderer.draw({ state, eng, t, dt, selection, beacon });
+  ui.update(state, selection);
+  requestAnimationFrame(frame);
+}
+
+renderer.resize(ui.insets());
+ui.update(state, selection);
+if (!state.introSeen) ui.showIntro();
+else if (offline?.hopper || offline?.parts) {
+  const bits = [];
+  if (offline.hopper) bits.push(`${offline.hopper} scrap in the recycler`);
+  if (offline.parts) bits.push(`${offline.parts} new part${offline.parts > 1 ? 's' : ''}`);
+  ui.toast(`While you were away: ${bits.join(' and ')}.`, 'good');
+} else ui.toast(currentObjective(state).detail);
+requestAnimationFrame(frame);
+
+// Debug hook for automated browser tests.
+window.__hollowOrbit = { get state() { return state; }, eng, useTarget, walkTo, toClient: renderer.toClient, get beacon() { return lastBeacon; }, get selection() { return selection; } };
