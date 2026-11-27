@@ -60,6 +60,7 @@ test('the full milestone can be completed by following the guidance beacon', () 
   assert.equal(s.scene, 'station');
   assert.ok(Object.keys(s.upgrades).length >= 1, 'installed an upgrade');
   assert.ok(s.swarmsCleared >= 3, 'survived three swarms');
+  assert.ok(s.flags.hatched && s.flags.lumenTrip, 'hatched Lumen and took it to KX-7');
   console.log(`autoplay: ${seconds.toFixed(0)}s, ${steps} steps, swarms ${s.swarmCount}, cleared ${s.swarmsCleared}, turrets ${Object.keys(s.machines).filter(k => k.startsWith('p')).length}`);
   assert.equal(powerCap(s), 7);
   assert.ok(powerFree(s) >= 0);
@@ -313,4 +314,34 @@ test('turrets kill mites; an undefended egg loses its shield and some scrap', ()
   const cleared = s.swarmsCleared;
   for (let i = 0; i < 3000 && (s.swarmCount === started || s.swarm); i++) tick(s, 0.1);
   assert.ok(before >= 0 && s.swarmsCleared === cleared + 1, 'a fully defended swarm is repelled');
+});
+
+test('feeding the egg three times hatches Lumen', () => {
+  const s = newState();
+  s.flags.egg = true; s.crystals = 8;
+  const nest = { type: 'nest', id: 'nest' };
+  assert.ok(interact(s, nest).ok);
+  assert.ok(interact(s, nest).ok);
+  assert.equal(interact(s, nest).ok, false, 'needs 9 crystals in total');
+  assert.equal(s.eggWarmth, 2);
+  s.crystals = 3;
+  const r = interact(s, nest);
+  assert.ok(r.events.some(e => e.type === 'hatch'));
+  assert.ok(s.flags.hatched);
+  assert.equal(workTime(s, nest), 0, 'nothing more to do at the empty cradle');
+});
+
+test('Lumen pulses at mites near the engineer and boosts crystal yields', () => {
+  const s = newState();
+  for (const d of DOORS) s.doors[d.id] = true;
+  s.flags.mites = true; s.flags.hatched = true; s.swarmTimer = 0;
+  s.player = { ...BREACH, x: BREACH.x - 1 };
+  let pulses = 0;
+  for (let i = 0; i < 400 && s.swarmCount < 2; i++) for (const e of tick(s, 0.1)) if (e.type === 'lumenPulse') pulses++;
+  assert.ok(pulses > 0, 'Lumen pulsed');
+  assert.equal(s.swarmsCleared, 1, 'Lumen alone can stop a small swarm at the breach');
+  const a = onAsteroid();
+  a.flags.hatched = true;
+  interact(a, { type: 'node', id: 'n1' });
+  assert.equal(a.expedition.haul, 3);
 });

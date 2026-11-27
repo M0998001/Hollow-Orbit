@@ -33,6 +33,7 @@ export function createUI(handlers) {
   });
   $('introStart').addEventListener('click', () => { el.intro.hidden = true; handlers.onIntroClosed(); });
   $('completeClose').addEventListener('click', () => { el.complete.hidden = true; });
+  $('hatchClose').addEventListener('click', () => { $('hatch').hidden = true; });
   el.objective.addEventListener('click', () => { el.objective.classList.toggle('collapsed'); handlers.onLayout(); });
 
   function disarmRestart() {
@@ -132,7 +133,8 @@ export function createUI(handlers) {
     setSound(on) { el.soundBtn.textContent = `Sound: ${on ? 'on' : 'off'}`; },
     showIntro() { el.intro.hidden = false; },
     showComplete() { el.complete.hidden = false; },
-    modalOpen() { return !el.intro.hidden || !el.menu.hidden || !el.complete.hidden; },
+    showHatch() { $('hatch').hidden = false; },
+    modalOpen() { return !el.intro.hidden || !el.menu.hidden || !el.complete.hidden || !$('hatch').hidden; },
     resetCache() { last = {}; lastObjective = null; },
   };
 }

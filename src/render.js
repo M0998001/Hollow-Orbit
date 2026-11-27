@@ -1425,8 +1425,14 @@ export function createRenderer(canvas) {
     }
     list.push({ d: 27, fn: () => drawSolarPanels(state, t) });
     if (!isRestored(state, 'dock')) list.push({ d: 23.5, fn: () => drawDormantDrones(t) });
-    if (state.flags.egg) list.push({ d: 21, fn: () => { drawEgg(project(EGG_SPOT.x, EGG_SPOT.y), t, true); if (state.flags.mites) drawShield(state, t); } });
+    if (state.flags.egg) list.push({ d: 21, fn: () => {
+      const ep = project(EGG_SPOT.x, EGG_SPOT.y);
+      if (state.flags.hatched) drawHatchedCradle(ep, t);
+      else { drawEgg(ep, t, true); drawEggCracks(ep, t, state.eggWarmth); }
+      if (state.flags.mites) drawShield(state, t);
+    } });
     list.push({ d: eng.x + eng.y + 0.05, fn: () => drawEngineer(eng, t, state) });
+    if (state.flags.hatched) { followLumen(eng, dt); list.push({ d: lumen.x + lumen.y + 0.04, fn: () => drawLumen(t) }); }
     list.sort((p, q) => p.d - q.d);
     for (const item of list) item.fn();
 
@@ -1463,6 +1469,7 @@ export function createRenderer(canvas) {
     } else {
     for (const d of liveDebris(state)) test(d, { type: 'debris', id: d.id }, d.big ? 40 : 30);
     for (const m of MACHINES) if (machineActive(state, m)) test(m, { type: 'machine', id: m.id }, m.kind === 'comms' ? 64 : m.kind === 'pad' ? 44 : 52);
+    if (state.flags.egg) test(EGG_SPOT, { type: 'nest', id: 'nest' }, 50);
     for (const d of DOORS) if (!isDoorOpen(state, d)) test(d, { type: 'door', id: d.id }, 34, 30);
     }
     if (candidates.length) {
@@ -1642,6 +1649,99 @@ export function createRenderer(canvas) {
     ctx.beginPath();ctx.ellipse(p.x,p.y-14,23,27,0,a,a+1.35);ctx.strokeStyle=color;ctx.lineWidth=1.4;ctx.stroke();
     ellipse(p.x,p.y+2,25,9,null,color,.85);ctx.restore();
     if(state.swarm||k<1)badge(p.x,p.y-54,`⛨ ${state.eggShield}/${EGG_SHIELD}`,k>.4?'#9ff7ff':'#ff8f8b');
+  }
+
+  // ---------- Lumen, the hatchling ----------
+  // Shares the egg's pearlescent violet membrane palette. Position is presentation-only:
+  // it trails the engineer (gameplay uses the engineer's tile for Lumen's pulse range).
+  const lumen = { x: 0, y: 0, ready: false, pulse: 0 };
+  function followLumen(eng, dt) {
+    const side = eng.facing || 1;
+    const tx = eng.x - 0.45 - 0.25 * side, ty = eng.y - 0.45 + 0.25 * side;
+    if (!lumen.ready) { lumen.x = tx; lumen.y = ty; lumen.ready = true; }
+    const k = 1 - Math.exp(-dt * 3.2);
+    lumen.x += (tx - lumen.x) * k; lumen.y += (ty - lumen.y) * k;
+    lumen.pulse = Math.max(0, lumen.pulse - dt);
+  }
+  function lumenPulse() { lumen.pulse = 0.6; }
+  function drawLumen(t) {
+    const p = project(lumen.x, lumen.y);
+    if (!artVisible(p, 80)) return;
+    const hover = 38 + Math.sin(t * 0.0032) * 4, flap = Math.sin(t * 0.012);
+    const breathe = 0.5 + 0.5 * Math.sin(t * 0.0035);
+    ellipse(p.x, p.y + 2, 9, 3.6, '#0505109c');
+    // Pulse ring at floor level (range indicator during a swarm zap)
+    if (lumen.pulse > 0) {
+      const k = 1 - lumen.pulse / 0.6;
+      ctx.save(); ctx.globalAlpha = (1 - k) * 0.8;
+      ellipse(p.x, p.y, 18 + k * 120, 9 + k * 60, '#bd82f614', '#d7b8ff', 2);
+      ctx.restore();
+    }
+    ctx.save(); ctx.translate(p.x, p.y - hover);
+    // Halo
+    const halo = ctx.createRadialGradient(0, 0, 1, 0, 0, 30);
+    halo.addColorStop(0, 'rgba(189,130,246,' + (0.30 + breathe * 0.18 + lumen.pulse * 0.5) + ')'); halo.addColorStop(1, 'rgba(189,130,246,0)');
+    ctx.fillStyle = halo; ctx.fillRect(-32, -32, 64, 64);
+    // Trailing tendrils
+    for (const [dx, len, ph] of [[-3, 15, 0], [0, 19, 1.3], [3, 14, 2.4]]) {
+      const sway = Math.sin(t * 0.006 + ph) * 3;
+      ctx.beginPath(); ctx.moveTo(dx, 5);
+      ctx.quadraticCurveTo(dx + sway, 5 + len * 0.55, dx - sway * 0.6, 5 + len);
+      ctx.strokeStyle = '#9d79c6aa'; ctx.lineWidth = 1.3; ctx.lineCap = 'round'; ctx.stroke();
+      ellipse(dx - sway * 0.6, 5 + len, 1.1, 1.1, '#f2deffcc');
+    }
+    // Translucent wing-fins
+    for (const side of [-1, 1]) {
+      ctx.save(); ctx.scale(side, 1); ctx.rotate(-0.25 - flap * 0.28);
+      ctx.beginPath(); ctx.moveTo(4, -2);
+      ctx.bezierCurveTo(12, -14, 24, -10, 21, -1); ctx.bezierCurveTo(18, 5, 9, 5, 4, 2); ctx.closePath();
+      const wing = ctx.createLinearGradient(4, -8, 22, 2);
+      wing.addColorStop(0, '#e9d8ffcc'); wing.addColorStop(1, '#916cae33');
+      ctx.fillStyle = wing; ctx.fill(); ctx.strokeStyle = '#cdb1e8aa'; ctx.lineWidth = 0.8; ctx.stroke();
+      line(6, -1, 18, -5, '#faf0ff66', 0.6);
+      ctx.restore();
+    }
+    // Pearlescent body (same membrane ramp as the egg)
+    const body = ctx.createRadialGradient(-3, -5, 1, 0, 0, 11);
+    body.addColorStop(0, '#faf0ff'); body.addColorStop(0.38, '#cdb1e8'); body.addColorStop(0.78, '#916cae'); body.addColorStop(1, '#513b79');
+    ctx.beginPath(); ctx.ellipse(0, 0, 8.5, 9.5, 0, 0, Math.PI * 2); ctx.fillStyle = body; ctx.fill();
+    ctx.strokeStyle = '#4b3568'; ctx.lineWidth = 1.1; ctx.stroke();
+    const core = ctx.createRadialGradient(0, 2, 0.5, 0, 2, 6);
+    core.addColorStop(0, 'rgba(255,238,255,' + (0.5 + breathe * 0.35) + ')'); core.addColorStop(1, 'rgba(219,171,255,0)');
+    ellipse(0, 2, 6, 6, core);
+    // Eyes: soft teal-white, the station's friendly accent colour
+    for (const side of [-1, 1]) glow('#9ff7ff', 6, () => ellipse(side * 3, -2, 1.7, 2.1, '#e8ffff'));
+    ellipse(-3.2, -6, 2, 1.3, '#fff9ff88');
+    ctx.restore();
+  }
+  /** Glowing fissures that spread across the shell with each feeding. */
+  function drawEggCracks(p, t, warmth) {
+    if (!warmth) return;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 0.006);
+    ctx.save(); ctx.translate(p.x, p.y - 4);
+    const crack = (pts) => {
+      ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+      for (const q of pts.slice(1)) ctx.lineTo(q[0], q[1]);
+      ctx.strokeStyle = '#fff2ff'; ctx.lineWidth = 1.1; ctx.lineCap = 'round';
+      glow('#e2b8ff', 6 + pulse * 6, () => ctx.stroke());
+    };
+    crack([[-2, -27], [1, -22], [-1, -18], [3, -13]]);
+    if (warmth >= 2) { crack([[3, -13], [7, -10], [6, -5]]); crack([[-1, -18], [-6, -15], [-8, -9]]); }
+    ctx.restore();
+  }
+  function drawHatchedCradle(p, t) {
+    drawEggPedestal(p, true);
+    ctx.save(); ctx.translate(p.x, p.y - 4);
+    // Open shell halves, membrane-coloured, still faintly luminous
+    for (const side of [-1, 1]) {
+      ctx.save(); ctx.translate(side * 6, -4); ctx.rotate(side * 0.5);
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(side * -1, -10, side * 7, -14, side * 8, -4); ctx.closePath();
+      ctx.fillStyle = '#cdb1e8'; ctx.fill(); ctx.strokeStyle = '#4b3568'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.restore();
+    }
+    ctx.globalAlpha = 0.35 + 0.25 * Math.sin(t * 0.003);
+    ellipse(0, -3, 9, 3.5, '#d7b8ff');
+    ctx.restore();
   }
 
   // ---------- KX-7 expedition environment ----------
@@ -1859,6 +1959,7 @@ export function createRenderer(canvas) {
     }});
     list.push({ d: AST.pod.x + AST.pod.y, fn: () => { const p = project(AST.pod.x, AST.pod.y); drawCapsule(p.x, p.y, true, t, 1); } });
     list.push({ d: eng.x + eng.y + 0.05, fn: () => drawEngineer(eng, t, state) });
+    if (state.flags.hatched) { followLumen(eng, f.dt || 0.016); list.push({ d: lumen.x + lumen.y + 0.04, fn: () => drawLumen(t) }); }
     list.sort((p, q) => p.d - q.d);
     for (const item of list) item.fn();
     if (f.beacon) drawBeacon(targetPos(f.beacon, state), t);
@@ -1881,5 +1982,5 @@ export function createRenderer(canvas) {
     return { x: r.left + s.x / dpr, y: r.top + s.y / dpr };
   }
 
-  return { resize, draw, drawTravel, drawIntro, pick, toClient, snap: () => { cam.ready = false; }, fx: { burst, floater, ring, spark, addShake, zap, hitEgg } };
+  return { resize, draw, drawTravel, drawIntro, pick, toClient, snap: () => { cam.ready = false; lumen.ready = false; }, fx: { burst, floater, ring, spark, addShake, zap, hitEgg, lumenPulse } };
 }

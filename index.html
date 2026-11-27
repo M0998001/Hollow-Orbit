@@ -13,15 +13,15 @@
   <link rel="apple-touch-icon" href="icons/icon-180.png" />
   <link rel="icon" href="icons/icon-192.png" />
   <title>Hollow Orbit</title>
-  <link rel="stylesheet" href="css/style.css?v=067" />
-  <script type="module" src="src/main.js?v=067"></script>
+  <link rel="stylesheet" href="css/style.css?v=070" />
+  <script type="module" src="src/main.js?v=070"></script>
 </head>
 <body>
   <canvas id="game" aria-label="Station deck. Tap the floor to walk; tap debris, machines or doors to interact." tabindex="0"></canvas>
 
   <div class="hud">
     <header class="topbar" id="topbar">
-      <div class="brand">HOLLOW <b>ORBIT</b><small>0.6.7</small></div>
+      <div class="brand">HOLLOW <b>ORBIT</b><small>0.7</small></div>
       <div class="resources">
         <div class="chip" id="chipScrap" title="Scrap"><i>⬡</i><b id="scrap">0</b></div>
         <div class="chip" id="chipParts" title="Parts"><i>⚙︎</i><b id="parts">0</b></div>
@@ -117,6 +117,16 @@
       <p>Behind you, the Drone Bay doors grind open. The dormant drones inside are blinking awake.</p>
       <p class="muted">New objective: wake the drones. From now on, space junk will keep drifting into the station.</p>
       <button class="action big" id="completeClose" type="button">Keep exploring</button>
+    </div>
+  </div>
+  <div class="sheet" id="hatch" hidden>
+    <div class="sheet-card story">
+      <div class="kicker">LAUNCH BAY · CRADLE 01</div>
+      <h2>Lumen</h2>
+      <p>The shell splits along its glowing seams. A small creature unfolds two glassy fins, blinks at you with soft teal eyes, and drifts up to your visor. It doesn't leave your side.</p>
+      <p>It hums at the same frequency as the KX-7 crystals. When mites come close, the hum turns into a sharp pulse.</p>
+      <p class="muted">Lumen follows you everywhere. During swarms it zaps mites near you. On KX-7, every crystal outcrop yields +1.</p>
+      <button class="action big" id="hatchClose" type="button">Welcome aboard</button>
     </div>
   </div>
 </body>

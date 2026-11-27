@@ -6,11 +6,11 @@ import {
   interact, tick, syncDoors, applyOffline, workTime, targetPos, isInteractive,
   objectiveTarget, roomLit, currentObjective, describe,
 } from './systems.js';
-import { createRenderer } from './render.js?v=067';
+import { createRenderer } from './render.js?v=070';
 import { createWalkRig, advanceWalk } from './gait.js?v=066';
-import { createUI } from './ui.js?v=067';
-import { sfx, unlock, isMuted, setMuted } from './audio.js?v=067';
-import { createIntro, advanceIntro, introMoment, needsIntro, INTRO_DURATION } from './intro.js?v=067';
+import { createUI } from './ui.js?v=070';
+import { sfx, unlock, isMuted, setMuted } from './audio.js?v=070';
+import { createIntro, advanceIntro, introMoment, needsIntro, INTRO_DURATION } from './intro.js?v=070';
 
 const storage = (() => { try { return window.localStorage; } catch (_) { return null; } })();
 const canvas = document.getElementById('game');
@@ -389,6 +389,12 @@ function handleEvents(events) {
       case 'egg': renderer.fx.ring(e.at, '#c9a0ff'); renderer.fx.burst(e.at, '#d7b8ff', 30); renderer.fx.addShake(4); sfx.complete(); break;
       case 'scene': sfx.door(); renderer.fx.addShake(5); break;
       case 'zap': renderer.fx.zap(e.from, e.to); sfx.zap(); break;
+      case 'feed': renderer.fx.burst(e.at, '#d7b8ff', 18); renderer.fx.ring(e.at, '#c9a0ff'); sfx.part(); break;
+      case 'hatch':
+        renderer.fx.burst(e.at, '#f2deff', 40); renderer.fx.ring(e.at, '#e9d8ff'); renderer.fx.addShake(6); sfx.complete();
+        setTimeout(() => ui.showHatch(), 1800);
+        break;
+      case 'lumenPulse': renderer.fx.lumenPulse(); sfx.zap(); break;
       case 'eggHit': renderer.fx.hitEgg(); renderer.fx.burst(e.at, '#ff6b88', 8); sfx.error(); break;
       case 'swarm': renderer.fx.ring(e.at, '#b080ff'); renderer.fx.addShake(6); sfx.alarm(); break;
       case 'drift': renderer.fx.ring(e.at, '#ffd58a'); renderer.fx.burst(e.at, '#ffd58a', 8); break;

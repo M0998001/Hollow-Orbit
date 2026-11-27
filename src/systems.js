@@ -8,6 +8,7 @@ import {
   UPGRADES, BASE_OXYGEN, LOW_OXYGEN,
   BREACH, EGG_SPOT, EGG_SHIELD, FIRST_SWARM_DELAY, SWARM_INTERVAL, MITE_SPEED, MITE_SPAWN_GAP,
   TURRET_RANGE, TURRET_STATS, TURRET_UPGRADE_COST, swarmSize, miteHp,
+  HATCH_FEEDS, FEED_COST, LUMEN_RANGE, LUMEN_COOLDOWN, LUMEN_DAMAGE, LUMEN_CRYSTAL_BONUS,
 } from './data.js';
 import { isDoorOpen, liveDebris, findDebris, passable, roomAt, AST, machineActive, mitePath } from './map.js';
 
@@ -64,7 +65,8 @@ export function targetPos(target, s) {
     : target.type === 'door' ? doorById(target.id)
     : target.type === 'node' ? astNode(target.id)
     : target.type === 'egg' ? AST.egg
-    : target.type === 'pod' ? AST.pod : null;
+    : target.type === 'pod' ? AST.pod
+    : target.type === 'nest' ? EGG_SPOT : null;
   return src ? { x: src.x, y: src.y } : null;
 }
 
@@ -76,6 +78,7 @@ export function isInteractive(s, target) {
   if (target.type === 'door') { const d = doorById(target.id); return Boolean(d) && !isDoorOpen(s, d); }
   if (target.type === 'node') return s.scene === 'asteroid' && Boolean(astNode(target.id)) && !s.expedition.mined.includes(target.id);
   if (target.type === 'egg' || target.type === 'pod') return s.scene === 'asteroid';
+  if (target.type === 'nest') return s.scene === 'station' && Boolean(s.flags.egg);
   return false;
 }
 
@@ -84,6 +87,7 @@ export function workTime(s, target) {
   if (target.type === 'node') return 0.9;
   if (target.type === 'egg') return s.flags.egg ? WORK_TIME.info : 1.4;
   if (target.type === 'pod') return 0.6;
+  if (target.type === 'nest') return !s.flags.hatched && canAfford(s, FEED_COST) ? 1.0 : WORK_TIME.info;
   if (target.type === 'door') return doorById(target.id)?.lock.type === 'repair' && canAfford(s, doorById(target.id).lock.cost) ? WORK_TIME.door : WORK_TIME.info;
   const m = machineById(target.id);
   if (!m) return 0;
@@ -127,10 +131,12 @@ export function interact(s, target) {
   if (target.type === 'node') {
     const node = astNode(target.id);
     if (!node || !isInteractive(s, target)) return { ok: false, message: 'Already mined.', events };
+    const amount = node.crystals + (s.flags.hatched ? LUMEN_CRYSTAL_BONUS : 0);
     s.expedition.mined.push(node.id);
-    s.expedition.haul += node.crystals;
-    events.push({ type: 'gain', res: 'crystals', amount: node.crystals, at });
-    return { ok: true, message: `Mined ${node.crystals} crystals. They're in your pack until you get back to the pod.`, events };
+    s.expedition.haul += amount;
+    events.push({ type: 'gain', res: 'crystals', amount, at });
+    const lumen = s.flags.hatched ? ' Lumen hums, and the crystals answer: +1.' : '';
+    return { ok: true, message: `Mined ${amount} crystals.${lumen} They're in your pack until you get back to the pod.`, events };
   }
   if (target.type === 'egg') {
     if (s.flags.egg) return { ok: true, message: 'The pedestal is empty and still faintly warm.', events };
@@ -139,6 +145,20 @@ export function interact(s, target) {
     return { ok: true, message: 'You lift the egg from its pedestal. It is warm, and it pulses in time with the signal. Get it back to the pod!', events };
   }
   if (target.type === 'pod') return returnToStation(s, false, events);
+  if (target.type === 'nest') {
+    if (s.flags.hatched) return { ok: true, message: 'Lumen\'s old cradle. Shell fragments still glow faintly.', events };
+    if (!canAfford(s, FEED_COST)) { events.push({ type: 'error', at }); return { ok: false, message: `The egg needs ${missingText(s, FEED_COST)} more. Crystals come from KX-7 and from repelled swarms.`, events }; }
+    pay(s, FEED_COST);
+    s.eggWarmth = Math.min(HATCH_FEEDS, s.eggWarmth + 1);
+    events.push({ type: 'feed', at, warmth: s.eggWarmth });
+    if (s.eggWarmth < HATCH_FEEDS) {
+      const lines = ['The crystals dissolve into the shell. Something inside stirs.', 'A crack runs up the shell. You hear a soft, high trill.'];
+      return { ok: true, message: lines[s.eggWarmth - 1] || 'The egg drinks in the light.', events };
+    }
+    s.flags.hatched = true;
+    events.push({ type: 'hatch', at });
+    return { ok: true, message: 'The shell splits open. A small, glowing creature unfurls and drifts up to your visor. You call it Lumen.', events };
+  }
 
   if (target.type === 'door') {
     const door = doorById(target.id);
@@ -331,6 +351,8 @@ const DONE = {
   research: s => Object.keys(s.upgrades || {}).length > 0,
   defense: s => turretsBuilt(s) >= 2,
   swarms: s => s.swarmsCleared >= 3,
+  hatch: s => Boolean(s.flags.hatched),
+  bond: s => Boolean(s.flags.lumenTrip),
   done: () => false,
 };
 
@@ -360,6 +382,8 @@ export function objectiveProgress(s) {
     case 'expedition': return s.scene === 'asteroid' ? `O₂ ${Math.ceil(s.expedition.o2)}s · ${s.flags.egg ? 'return to the pod' : 'find the signal'}` : 'Launch from the Survey Shuttle';
     case 'defense': return `${Math.min(2, turretsBuilt(s))}/2 turrets · ${need({ parts: 2, scrap: 4 })}`;
     case 'swarms': return `${s.swarmsCleared}/3 swarms · ${swarmStatus(s)}`;
+    case 'hatch': return `Warmth ${s.eggWarmth}/${HATCH_FEEDS} · ${need(FEED_COST)}`;
+    case 'bond': return 'Launch from the Survey Shuttle with Lumen';
     case 'research': return isRestored(s, 'lab') ? need(nextUpgrade(s)?.cost || {}) : need({ scrap: 6 });
     default: return 'Station stable';
   }
@@ -427,6 +451,8 @@ export function objectiveTarget(s, from = s.player) {
       if (weak && canAfford(s, TURRET_UPGRADE_COST)) return machine(weak.id);
       return weak ? machine('shuttle') : scrapSource(s, from);
     }
+    case 'hatch': return canAfford(s, FEED_COST) ? { type: 'nest', id: 'nest' } : machine('shuttle');
+    case 'bond': return machine('shuttle');
     case 'research': {
       if (!isRestored(s, 'lab')) return s.scrap >= 6 ? machine('lab') : scrapSource(s, from);
       const u = nextUpgrade(s);
@@ -448,6 +474,10 @@ export function describe(s, target) {
     return s.flags.egg
       ? { kind: 'SIGNAL', title: 'Empty pedestal', desc: 'This is where the egg rested. The signal has gone quiet.', meta: 'RECOVERED', action: null }
       : { kind: 'SIGNAL', title: 'Signal source', desc: 'A smooth, warm egg on a carved stone pedestal. It pulses in time with the signal.', meta: 'ORIGIN · UNKNOWN', action: 'Recover the egg', enabled: true };
+  }
+  if (target.type === 'nest') {
+    if (s.flags.hatched) return { kind: 'COMPANION', title: 'Empty cradle', desc: 'Lumen\'s cradle. Shell fragments still glow faintly. Lumen follows you everywhere now.', meta: 'HATCHED', action: null };
+    return { kind: 'SIGNAL', title: 'Alien egg', desc: ['Warm to the touch, and pulsing slowly. It seems hungry for crystal light.', 'Fine cracks glow across the shell. Something is moving inside.', 'The shell is splitting. One more feeding should do it.'][s.eggWarmth] || '', meta: `WARMTH · ${s.eggWarmth}/${HATCH_FEEDS} · FEED ${costText(FEED_COST).toUpperCase()}`, action: `Feed ${costText(FEED_COST)}`, enabled: canAfford(s, FEED_COST) };
   }
   if (target.type === 'pod') {
     const ex = s.expedition;
@@ -648,6 +678,7 @@ export function returnToStation(s, emergency, events = []) {
   s.player = s.stationPlayer || { x: 3, y: 14 };
   s.stationPlayer = null;
   events.push({ type: 'scene', scene: 'station' });
+  if (s.flags.hatched && kept > 0) s.flags.lumenTrip = true;
   if (kept) events.push({ type: 'gain', res: 'crystals', amount: kept, at: targetPos({ type: 'machine', id: 'shuttle' }) });
   const egg = s.flags.egg ? ' The egg is safe in the Launch Bay.' : '';
   const message = emergency
@@ -746,6 +777,19 @@ function updateSwarm(s, dt, events) {
       best.dead = true;
       s.scrap += 1;
       events.push({ type: 'gain', res: 'scrap', amount: 1, at, mite: true });
+    }
+  }
+  // Lumen pulses at mites near the engineer
+  if (s.flags.hatched) {
+    s.lumenCool = (s.lumenCool || 0) - dt;
+    const near = w.mites.filter(m => !m.dead && Math.hypot(mitePos(w, m).x - s.player.x, mitePos(w, m).y - s.player.y) <= LUMEN_RANGE);
+    if (s.lumenCool <= 0 && near.length) {
+      s.lumenCool = LUMEN_COOLDOWN;
+      events.push({ type: 'lumenPulse', at: { ...s.player } });
+      for (const m of near) {
+        m.hp -= LUMEN_DAMAGE;
+        if (m.hp <= 0) { m.dead = true; s.scrap += 1; events.push({ type: 'gain', res: 'scrap', amount: 1, at: mitePos(w, m), mite: true }); }
+      }
     }
   }
   w.mites = w.mites.filter(m => !m.dead);

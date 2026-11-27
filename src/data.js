@@ -148,6 +148,14 @@ export const TURRET_UPGRADE_COST = { crystals: 3 };
 export const swarmSize = n => 3 + 2 * n;   // n = swarm number, starting at 0
 export const miteHp = n => 2 + Math.floor(n / 2);
 
+// ---------- Lumen, the hatchling (milestone 0.7) ----------
+export const HATCH_FEEDS = 3;              // feedings needed to hatch the egg
+export const FEED_COST = { crystals: 3 };
+export const LUMEN_RANGE = 2.2;            // tiles around the engineer
+export const LUMEN_COOLDOWN = 1.2;         // seconds between pulses
+export const LUMEN_DAMAGE = 1;
+export const LUMEN_CRYSTAL_BONUS = 1;      // extra crystals per outcrop with Lumen along
+
 export const DEBRIS = [
   // Reactor Core — enough for the first repair
   { id: 'c1', x: 7,  y: 7,  scrap: 2 },
@@ -211,5 +219,7 @@ export const OBJECTIVES = [
   { id: 'research',   title: 'Install your first upgrade',   detail: 'Restore the Research Bench in the Launch Bay, then spend asteroid crystals on an upgrade.' },
   { id: 'defense',    title: 'Defend the egg',               detail: 'Mites followed the shuttle home and are heading for the egg! Build arc turrets on the glowing pads along their route.' },
   { id: 'swarms',     title: 'Survive three swarms',         detail: 'Mites crawl in through a hull breach in the Solar Gallery. Add turrets, or upgrade them with crystals, to keep the egg\'s shield up.' },
-  { id: 'done',       title: 'The egg is hatching',          detail: 'The swarms have thinned out and the egg is cracking. Hatching arrives in milestone 0.7. Keep defending and exploring until then.' },
+  { id: 'hatch',      title: 'Hatch the egg',                detail: 'The egg is cracking. Feed it crystals at its cradle in the Launch Bay: 3 crystals, three times.' },
+  { id: 'bond',       title: 'Take Lumen to KX-7',           detail: 'Lumen resonates with the crystals there, so every outcrop yields one extra. Bring back a haul together.' },
+  { id: 'done',       title: 'Two of you now',               detail: 'Lumen follows you everywhere and zaps mites near you during swarms. More of the story is coming.' },
 ];

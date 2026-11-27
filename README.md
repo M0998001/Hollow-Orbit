@@ -6,6 +6,14 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Milestone 0.7: Lumen
+
+After three swarms, the egg starts cracking. **Feed it crystals** at its cradle in the Launch Bay (3 crystals, three times). It hatches into **Lumen**, a small luminous creature that stays by your side.
+
+- **On the station:** during swarms, Lumen pulses at any mite within about two tiles of you. Standing near the mites' route makes you a mobile turret.
+- **On KX-7:** Lumen resonates with the crystals, so every outcrop yields **+1 crystal**.
+- The mites keep coming for the nest, so keep your turrets up.
+
 ## Opening 0.6.7: Emergency Arrival
 
 New games start with a skippable 23-second prologue. The solo engineer's M-12 personal courier suffers propulsion failure, discovers the unresponsive orbital station and crash-lands at an emergency access port. The aftermath leads straight into the existing reactor-room start and a survival briefing. The later KX-07 survey shuttle is a separate craft discovered aboard the station. Captions, synthesized sound cues, and a title screen with an explicit Begin flight button establish the story; Skip leads to the same briefing. The simulation is paused during the prologue, and `introSeen` is saved only when Begin repairs is confirmed. Existing played saves do not replay it automatically; use Menu → Replay opening to watch without altering progress. An intentional restart starts the story again. No map, resource or save schema changes.
@@ -82,7 +90,7 @@ Progress saves automatically on the device. To reset, use **☰ → Restart stat
 | 0.4 | ✅ Maintenance drones, drifting junk, redesigned engineer |
 | 0.5 | ✅ Asteroid expedition, oxygen, crystals, research upgrades |
 | 0.6 | ✅ Tower defense: mite swarms, arc turrets, egg shield |
-| 0.7 | Alien egg hatching and companion abilities |
+| 0.7 | ✅ Egg hatching and Lumen, the companion: swarm pulse, crystal resonance |
 
 ## Development
 
