@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Visual pass 0.6.6: Grounded engineer locomotion
+
+The engineer walks using an alternating world-space foot-placement rig. Each planted boot remains stationary on the deck while the other boot lifts, swings forward and lands along the actual route. Knees bend, directional boot soles follow the ground, arms counter-swing, the upper body shifts weight independently, and the helmet/torso turn toward the travel direction. The first stride is shorter; stops settle the boots, corners anticipate the next tile and rapid reversals recover the swinging foot without teleporting. Footstep sounds follow contact rather than tile boundaries. The same rig works on KX-7 and preserves mining, salvage and repair poses. No movement speed, collision, pathfinding, save format or progression changes.
+
 ## Visual pass 0.6.5: Mining, flight and animated space
 
 Crystal mining uses a dedicated pickaxe with two overhead downstrokes, violet mineral sparks and impact feedback. The station overlooks a banded ringed planet and moving moon; KX-7 has a violet nebula, distant planet and drifting asteroid silhouettes. Both backgrounds feature twinkling parallax star layers and slowly moving cloud bands. Outbound and return shuttle flights are short, skippable 2.4-second screen-space cinematics with the same KX-07 craft, engine trails, exterior station and asteroid silhouettes. Scene changes are saved before the film, and the simulation is paused until control resumes, including oxygen and swarm timers. Drones descend, extend mechanical grippers, close them during work, lift scrap after the existing collection award and carry it home. No resource, collision, movement or save schema changes.

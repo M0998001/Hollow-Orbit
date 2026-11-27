@@ -6,7 +6,8 @@ import {
   interact, tick, syncDoors, applyOffline, workTime, targetPos, isInteractive,
   objectiveTarget, roomLit, currentObjective, describe,
 } from './systems.js';
-import { createRenderer } from './render.js?v=065';
+import { createRenderer } from './render.js?v=066';
+import { createWalkRig, advanceWalk } from './gait.js?v=066';
 import { createUI } from './ui.js';
 import { sfx, unlock, isMuted, setMuted } from './audio.js';
 
@@ -30,7 +31,7 @@ const travelSub = document.getElementById('travelSub');
 const travelSkip = document.getElementById('travelSkip');
 
 function makeEngineer(tile) {
-  return { x: tile.x, y: tile.y, tile: { ...tile }, path: [], pending: null, work: null, facing: 1, back: false, turn: 1, stride: 0, gait: 0, backBlend: 0 };
+  return { x: tile.x, y: tile.y, tile: { ...tile }, path: [], pending: null, work: null, facing: 1, back: false, heading: 0, walkRig: createWalkRig(tile, 0) };
 }
 
 const renderer = createRenderer(canvas);
@@ -188,17 +189,15 @@ function resolve(target) {
 
 function face(dx, dy) {
   const sx = dx - dy, sy = dx + dy; // screen-space direction
+  if (Math.hypot(dx,dy)>1e-7) eng.heading = Math.atan2(dy,dx);
   if (Math.abs(sx) > 0.01) eng.facing = sx > 0 ? 1 : -1;
   if (Math.abs(sy) > 0.01) eng.back = sy < 0; // walking "up" the screen shows the engineer's back
 }
 
 function updateMovement(dt) {
-  // Preserve movement speed and traversal. Ease the cosmetic gait and
-  // advance its phase by actual distance, so it never walks in place.
-  const moving = eng.path.length > 0;
-  eng.gait += ((moving ? 1 : 0) - eng.gait) * (1 - Math.exp(-dt * (moving ? 13 : 20)));
-  if (eng.gait < .005) eng.gait = 0;
-  let travelled = 0;
+  // The walking rig follows travelled distance and actual route; gameplay
+  // still moves at the original rate and checks the same grid collisions.
+  let travelled = 0, contacts = 0;
   let budget = dt * 3.2; // tiles per second
   while (budget > 0 && eng.path.length) {
     const next = eng.path[0];
@@ -209,17 +208,17 @@ function updateMovement(dt) {
       eng.x = next.x; eng.y = next.y; eng.tile = { x: next.x, y: next.y };
       eng.path.shift(); budget -= dist; travelled += dist;
       state.player = { ...eng.tile };
-      sfx.step();
       dirty = true;
       // A door could have closed or debris may block: re-check the route.
       if (eng.path.length && !passable(state, eng.path[0].x, eng.path[0].y)) eng.path = [];
+      contacts += advanceWalk(eng.walkRig,eng,eng.path,dist,dist/3.2,eng.heading);
     } else {
-      eng.x += dx / dist * budget; eng.y += dy / dist * budget; travelled += budget; budget = 0;
+      eng.x += dx / dist * budget; eng.y += dy / dist * budget; travelled += budget;
+      contacts += advanceWalk(eng.walkRig,eng,eng.path,budget,budget/3.2,eng.heading); budget = 0;
     }
   }
-  eng.stride = (eng.stride + travelled * Math.PI * 1.55) % (Math.PI * 2);
-  eng.turn += (eng.facing - eng.turn) * (1 - Math.exp(-dt * 14));
-  eng.backBlend += (Number(eng.back) - eng.backBlend) * (1 - Math.exp(-dt * 16));
+  if (travelled<1e-7 && dt>0) advanceWalk(eng.walkRig,eng,eng.path,0,dt,eng.heading);
+  if(contacts) sfx.step();
   if (!eng.path.length && eng.pending) {
     const target = eng.pending; eng.pending = null;
     if (isInteractive(state, target) && isAdjacent(eng.tile, targetPos(target, state))) startWork(target);

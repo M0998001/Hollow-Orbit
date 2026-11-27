@@ -852,8 +852,16 @@ export function createRenderer(canvas) {
   // and tools driven by the existing work timer. No game rules here.
   function drawEngineer(eng, t, state) {
     const p=project(eng.x,eng.y), work=eng.work;
-    const gait=eng.gait ?? (eng.path.length?1:0), phase=eng.stride ?? 0;
-    const f=eng.turn ?? eng.facing, back=eng.backBlend ?? Number(eng.back);
+    const rig=eng.walkRig;
+    const heading=rig?.heading ?? eng.heading ?? (eng.back?(eng.facing>0?-Math.PI/2:Math.PI):eng.facing>0?0:Math.PI/2);
+    const forward={x:Math.cos(heading),y:Math.sin(heading)};
+    const sideAxis={x:-forward.y,y:forward.x};
+    const axis=v=>{const q=project(v.x,v.y),n=Math.hypot(q.x,q.y)||1;return {x:q.x/n,y:q.y/n};};
+    const F=axis(forward),S=axis(sideAxis);
+    const gait=rig?.weight ?? 0,phase=rig?.phase ?? 0;
+    const f=F.x,back=smooth01((.20-F.y)/.40);
+    const scale=1.19;
+    const feet=rig?.feet ?? [-1,1].map(side=>({x:eng.x+sideAxis.x*side*.135,y:eng.y+sideAxis.y*side*.135,heading,lift:0}));
     const target=work?targetPos(work.target,state):null;
     const aim=target?project(target.x,target.y):null;
     const dir=aim?(Math.sign(aim.x-p.x)||eng.facing):(f>=0?1:-1);
@@ -866,10 +874,13 @@ export function createRenderer(canvas) {
     const mining=tool==='pickaxe';
     const strikePhase=mining?(Math.min(.999999,progress)*2)%1:0;
     const windup=mining?(strikePhase<.48?smooth01(strikePhase/.48):1-smooth01((strikePhase-.48)/.19)):0;
-    const step=Math.sin(phase)*gait;
-    const bob=Math.abs(Math.cos(phase))*1.7*gait+Math.sin(t*.0023)*.45*(1-gait);
+    // A subtle rise through mid-stance and weight shift over the planted
+    // foot. Only the pelvis and upper body bob, never the contact points.
+    const bob=(1-Math.cos(phase*2))*.72*gait+Math.sin(t*.0023)*.32*(1-gait);
+    const weightShift=Math.sin(phase)*.72*gait;
+    const bodyX=F.x*1.35*gait+S.x*weightShift;
+    const bodyY=-3.2-bob+F.y*.65*gait+S.y*weightShift*.55;
     const ink='#172332', ivory='#ece7d7', shadow='#a3b1b5', orange='#e58e42', dark='#314959';
-    const fx=f*.94, fy=(.5-back)*1.1;
     function rr(x,y,w,h,r,fill,stroke=ink,lw=1) {
       ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=fill;ctx.fill();
       if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lw;ctx.stroke();}
@@ -885,26 +896,68 @@ export function createRenderer(canvas) {
       ctx.strokeStyle=color;ctx.lineWidth=w;ctx.stroke();ctx.lineCap='butt';
     }
     ctx.save();ctx.translate(p.x,p.y);
-    ellipse(0,3,16,6.6,'#02080fb0');
-    ellipse(0,3,19,8,null,'#78d9d599',1.2);
-    ctx.scale(1.19,1.19);ctx.translate(0,-bob);
-    ctx.rotate(mining?dir*(.05-.12*windup)*activity:work?dir*activity*.06:f*gait*.045);
-    // Knees and individually lifted magnetic boots.
-    const legs=[-1,1].map(side=>{
-      const s=side*step,lift=Math.max(0,side*Math.cos(phase))*gait*3.2;
-      return {side,hx:side*4.5,x:side*5+fx*s*5.7,y:-1+fy*s*5-lift};
-    }).sort((a,b)=>a.y-b.y);
-    for(const l of legs){
-      const kx=(l.hx+l.x)*.5+fx*.9,ky=-8+(l.y+1)*.4;
-      limb(l.hx,-16,kx,ky,l.x,l.y-1,6.7,l.side*f>=0?ivory:shadow);
-      rr(kx-3.3,ky-2.5,6.6,4.5,1.4,orange);
-      rr(l.x-4.6+fx,l.y-2.4,9.2,5.8,2,dark);
-      line(l.x-3+fx,l.y+1.7,l.x+3+fx,l.y+1.7,'#8299a5',.9);
+    ellipse(0,3,16,6.6,'#02080fa0');
+    ellipse(0,3,19,8,null,'#78d9d565',.9);
+    // Draw a contact shadow at each world-space boot, independent of lift.
+    for(const foot of feet){
+      const q=project(foot.x,foot.y);
+      ellipse(q.x-p.x,q.y-p.y+1,5.6,2.5,foot.lift>2?'#02080f50':'#02080fa8');
     }
-    const far=-dir;
-    const farX=far*11+fx*step*4,farY=-16+fy*step*3;
-    limb(far*8,-30,far*12,-24,farX,farY,5.4,shadow);
-    ellipse(farX,farY,3,3,dark,ink);
+    ctx.scale(scale,scale);
+    // Project the actual planted/swinging feet from the map. They do not
+    // inherit the upper-body translation, rotation or breathing animation.
+    const legs=feet.map((foot,i)=>{
+      const q=project(foot.x,foot.y),side=i===0?-1:1;
+      const x=(q.x-p.x)/scale,y=(q.y-p.y-foot.lift)/scale;
+      const footF=axis({x:Math.cos(foot.heading),y:Math.sin(foot.heading)});
+      const footS=axis({x:-Math.sin(foot.heading),y:Math.cos(foot.heading)});
+      const hx=bodyX+S.x*side*5.1,hy=-16+bodyY+S.y*side*2.8;
+      // Solve the two-segment knee in screen space. The knee always bends
+      // forward along the heading; stretch is capped by the natural stride.
+      const dx=x-hx,dy=y-2-hy,dist=Math.max(.001,Math.hypot(dx,dy));
+      const perpendicular={x:-dy/dist,y:dx/dist};
+      const sign=perpendicular.x*F.x+perpendicular.y*F.y>=0?1:-1;
+      const bend=Math.min(2.3+3.4*smooth01(foot.lift/5.4),Math.sqrt(Math.max(0,12.8*12.8-dist*dist*.25)));
+      const kx=hx+dx*.5+perpendicular.x*bend*sign,ky=hy+dy*.5+perpendicular.y*bend*sign;
+      return {side,x,y,hx,hy,kx,ky,F:footF,S:footS,groundY:(q.y-p.y)/scale,foot};
+    }).sort((a,b)=>a.groundY-b.groundY);
+    for(const l of legs){
+      const near=l.side*S.y>=0,c=near?ivory:shadow;
+      limb(l.hx,l.hy,l.kx,l.ky,l.x,l.y-2,6.4,c);
+      // Suit knee cap and shin seam track the articulated joint.
+      ellipse(l.kx,l.ky,3.1,2.45,orange,ink,.85);
+      line(l.kx*.28+l.x*.72,l.ky*.28+(l.y-2)*.72,l.x,l.y-2,'#758c94',1.1);
+      const footPoint=(along,side,z=0)=>[l.x+l.F.x*along+l.S.x*side,l.y+l.F.y*along+l.S.y*side-z];
+      // Directional magnetic boot: rear heel, long toe and grounded sole.
+      const shoe=[footPoint(-3.3,-3.2),footPoint(5.5,-2.8),footPoint(6.3,.9),footPoint(3.9,3.2),footPoint(-3.3,3.1)];
+      poly(shoe,'#233947',ink,1.1);
+      const upper=[footPoint(-2.8,-2.7,2.2),footPoint(4.5,-2.2,2.2),footPoint(5.2,1,2.2),footPoint(3.1,2.6,2.2),footPoint(-2.9,2.6,2.2)];
+      poly(upper,near?'#526b77':'#405665',ink,.65);
+      const u=footPoint(4.2,-1.8,2.5),v=footPoint(4.2,1.8,2.5);
+      line(u[0],u[1],v[0],v[1],'#a3b4b9',.8);
+    }
+    // Upper body is a separate rig, with counter-swinging shoulders/arms.
+    // Rotating the torso does not rotate the feet around the character root.
+    ctx.translate(bodyX,bodyY);
+    if(work)ctx.rotate(mining?dir*(.05-.12*windup)*activity:dir*activity*.06);
+    const nearSide=S.y>=0?1:-1;
+    function drawWalkArm(side,near){
+      const boot=feet[side===-1?0:1];
+      const along=(boot.x-eng.x)*forward.x+(boot.y-eng.y)*forward.y;
+      const swing=Math.max(-7.2,Math.min(7.2,-along*14))*gait;
+      const sx=S.x*side*9.6,sy=-30+S.y*side*3.6;
+      const ex=sx+F.x*swing*.57,ey=sy+8+F.y*swing*.40;
+      const hx=sx+F.x*swing,hy=sy+15+F.y*swing*.80-Math.abs(swing)*.10;
+      limb(sx,sy,ex,ey,hx,hy,near?5.9:5.2,near?ivory:shadow);
+      ellipse(sx,sy,3.1,2.25,orange,ink,.65);
+      ellipse(hx,hy,3.1,3.25,dark,ink,.9);
+    }
+    if(!work)drawWalkArm(-nearSide,false);
+    else if(!mining){
+      const far=-dir;
+      limb(far*8,-30,far*12,-24,far*11,-16,5.4,shadow);
+      ellipse(far*11,-16,3,3,dark,ink);
+    }
     // Layered backpack, safety-orange canisters, harness and chest armor.
     rr(-12-f*2,-36,24,23,5,'#536d7b');
     rr(-14-f*2,-31,5,14,2,orange);
@@ -913,12 +966,13 @@ export function createRenderer(canvas) {
     rr(-10,-17,20,4,1.4,dark);
     rr(-2.5,-17,5,4,1,'#c4a26b');
     ctx.save();ctx.globalAlpha=1-back;
-    rr(-5+2*f,-31,10,8,2,'#223d4b');
-    line(-3+2*f,-28,3+2*f,-28,'#84ebd9',1.2);
-    ellipse(-2+2*f,-25.5,1.2,1.2,'#ffc377');
+    rr(-5+3.7*f,-31,10,8,2,'#223d4b');
+    line(-3+3.7*f,-28,3+3.7*f,-28,'#84ebd9',1.2);
+    ellipse(-2+3.7*f,-25.5,1.2,1.2,'#ffc377');
     rr(-10,-32,4,5,1,orange,null);rr(6,-32,4,5,1,orange,null);
     ctx.restore();
     ctx.save();ctx.globalAlpha=back;
+    ctx.translate(-2.5*f,0);
     rr(-10,-35,20,21,4,'#506b78');
     for(const x of [-5,5]){
       rr(x-3.5,-33,7,16,3,grad(x-3.5,-33,7,16,['#f8bd75','#d5803e','#88482e']));
@@ -933,23 +987,25 @@ export function createRenderer(canvas) {
     ellipse(0,-43,13.2,12.5,helmet,ink,1.5);
     rr(-9,-34.6,18,3.8,1.7,'#445d6c');
     ctx.save();ctx.globalAlpha=1-back;
-    const vx=f*2.9;
-    ellipse(vx,-43.8,9.7,7.6,grad(vx-9,-50,18,13,['#87e7ec','#29798b','#122d44']),'#b77c41',1.5);
+    const vx=f*5.1,visorW=9.8-Math.abs(f)*1.8;
+    ellipse(vx,-43.8,visorW,7.6,grad(vx-9,-50,18,13,['#87e7ec','#29798b','#122d44']),'#b77c41',1.5);
     line(vx-5.7,-46.6,vx-1.2,-48.8,'#e3ffffcc',1.7);
     line(vx+1,-38.8,vx+6,-40.5,'#ecae68',.9);
     ctx.restore();
     ctx.save();ctx.globalAlpha=back;
-    line(-9,-45,9,-45,orange,2.5);rr(-4,-48,8,5,1.2,'#596f7a');
+    const rear=-3.4*f;
+    line(-9,-45,9,-45,orange,2.5);rr(rear-4,-48,8,5,1.2,'#596f7a');
     ctx.restore();
     rr(-13,-45,3,6,1,orange);rr(10,-45,3,6,1,orange);
     line(-8,-53,-10,-60,'#a3b5bf',1.2);
     ellipse(-10,-60,1.8,1.8,'#a4f9df',ink,.8);
     // The near hand reaches toward the target. Wrench swings and torch flame
     // are tied to normalized work progress and stop on cancellation.
-    const motion=work?Math.sin(progress*Math.PI*5)*activity:step;
-    const handX=mining?dir*(13+5*(1-windup)):dir*(work?11+6*activity:10)-fx*(work?0:step*4);
+    if(!work){drawWalkArm(nearSide,true);ctx.restore();return;}
+    const motion=Math.sin(progress*Math.PI*5)*activity;
+    const handX=mining?dir*(13+5*(1-windup)):dir*(11+6*activity);
     const aimY=aim?Math.sign(aim.y-p.y):1;
-    const handY=mining?-17-20*windup+aimY*3*(1-windup):work?-20+aimY*3*activity+(tool==='wrench'?-5*motion:motion*1.7):-16-fy*step*3;
+    const handY=mining?-17-20*windup+aimY*3*(1-windup):-20+aimY*3*activity+(tool==='wrench'?-5*motion:motion*1.7);
     limb(dir*9,-30,dir*(work?12:11),mining?-25-windup*8:-24,handX,handY,6,ivory);
     if(mining){
       // Second glove grips the handle below the leading hand.
