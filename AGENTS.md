@@ -16,7 +16,8 @@ An isometric, browser-based space-station restoration game. The target device is
 - Game logic must stay **pure and DOM-free** (`src/data.js`, `src/map.js`, `src/state.js`, `src/systems.js`), so that it can be unit tested in Node.
 - Rendering (`render.js`), DOM (`ui.js`), audio (`audio.js`) and the loop (`main.js`) must not contain game rules.
 - New content (rooms, machines, debris, objectives) goes in `src/data.js` first. Only touch the engine if the data model can't express it.
-- When you change the save shape, bump `STATE_VERSION`/`SAVE_KEY` in `state.js` and keep `sanitize()` defensive.
+- When you change the save shape, bump `STATE_VERSION`/`SAVE_KEY` in `state.js`, add the old key to `OLD_KEYS` so players keep their progress, and keep `sanitize()` defensive.
+- Debris comes from two sources: fixed `DEBRIS` in data.js and `state.spawned` (drifted junk). Always use `liveDebris(state)` / `targetPos(target, state)`, never `DEBRIS` directly.
 - Bump the `?v=` query strings in `index.html` with each release, so iOS doesn't serve stale files.
 
 ## File map
@@ -25,7 +26,7 @@ An isometric, browser-based space-station restoration game. The target device is
 | `src/data.js` | Map layout, rooms, doors, machines, debris, tuning numbers, objectives |
 | `src/map.js` | Tile grid, passability, BFS pathfinding |
 | `src/state.js` | State shape, save/load/validation (localStorage) |
-| `src/systems.js` | Rules: interactions, power, production, doors, objectives, inspector text |
+| `src/systems.js` | Rules: interactions, power, production, doors, drifting junk, drones, objectives, inspector text |
 | `src/render.js` | Canvas isometric renderer, lighting, effects, tap hit-testing |
 | `src/ui.js` | HUD: resources, objective card, inspector, toasts, menus |
 | `src/audio.js` | Synthesized sound effects (Web Audio) |

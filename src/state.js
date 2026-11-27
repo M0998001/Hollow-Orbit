@@ -1,9 +1,10 @@
 // Game state shape, saving and loading. No DOM access (storage is injected).
 import { SPAWN, DEBRIS, MACHINES, DOORS } from './data.js';
-import { passable } from './map.js';
+import { passable, tileAt, roomAt, machineAt, FLOOR } from './map.js';
 
-export const SAVE_KEY = 'hollow-orbit-save-v3';
-export const STATE_VERSION = 3;
+export const SAVE_KEY = 'hollow-orbit-save-v4';
+export const STATE_VERSION = 4;
+const OLD_KEYS = ['hollow-orbit-save-v3']; // version 3 saves (milestone 0.3) are upgraded in place
 
 export function newState(now = Date.now()) {
   return {
@@ -17,6 +18,11 @@ export function newState(now = Date.now()) {
     hopper: 0,            // scrap waiting in the recycler
     hopperTimer: 0,
     craft: { queue: 0, progress: 0 },
+    spawned: [],          // junk that drifted in after the signal: { id, x, y, scrap, big }
+    driftTimer: 0,
+    nextDebrisId: 1,
+    droneCount: 0,
+    drones: [],           // runtime drone bodies; rebuilt from droneCount on load
     player: { ...SPAWN },
     introSeen: false,
     completeSeen: false,
@@ -31,7 +37,7 @@ const nonNegInt = (v, fallback = 0) => (Number.isFinite(v) && v >= 0 ? Math.floo
 /** Validates untrusted saved data and fills in anything missing. */
 export function sanitize(raw, now = Date.now()) {
   const s = newState(now);
-  if (!raw || typeof raw !== 'object' || raw.version !== STATE_VERSION) return s;
+  if (!raw || typeof raw !== 'object' || (raw.version !== STATE_VERSION && raw.version !== 3)) return s;
   s.scrap = nonNegInt(raw.scrap);
   s.parts = nonNegInt(raw.parts);
   s.cleared = Array.isArray(raw.cleared) ? [...new Set(raw.cleared.filter(id => DEBRIS_IDS.has(id)))] : [];
@@ -49,6 +55,19 @@ export function sanitize(raw, now = Date.now()) {
     s.craft.queue = nonNegInt(raw.craft.queue);
     s.craft.progress = Number.isFinite(raw.craft.progress) && raw.craft.progress >= 0 ? raw.craft.progress : 0;
   }
+  s.droneCount = Math.min(3, nonNegInt(raw.droneCount));
+  if (s.machines.dock) s.droneCount = Math.max(1, s.droneCount);
+  s.driftTimer = Number.isFinite(raw.driftTimer) && raw.driftTimer >= 0 ? raw.driftTimer : 0;
+  s.nextDebrisId = Math.max(1, nonNegInt(raw.nextDebrisId, 1));
+  if (Array.isArray(raw.spawned)) {
+    for (const d of raw.spawned.slice(0, 12)) {
+      if (!d || typeof d.id !== 'string' || !/^x\d+$/.test(d.id)) continue;
+      if (tileAt(d.x, d.y) !== FLOOR || machineAt(d.x, d.y) || !roomAt(d.x, d.y)) continue;
+      if (!passable(s, d.x, d.y)) continue; // also rejects duplicates and cleared-debris overlaps
+      const scrap = Math.min(3, Math.max(1, nonNegInt(d.scrap, 1)));
+      s.spawned.push({ id: d.id, x: d.x, y: d.y, scrap, big: scrap === 3 });
+    }
+  }
   s.introSeen = raw.introSeen === true;
   s.completeSeen = raw.completeSeen === true;
   s.savedAt = Number.isFinite(raw.savedAt) ? raw.savedAt : now;
@@ -58,7 +77,8 @@ export function sanitize(raw, now = Date.now()) {
 
 export function load(storage, now = Date.now()) {
   try {
-    const text = storage && storage.getItem(SAVE_KEY);
+    let text = storage && storage.getItem(SAVE_KEY);
+    for (const key of OLD_KEYS) if (!text && storage) text = storage.getItem(key);
     return text ? sanitize(JSON.parse(text), now) : newState(now);
   } catch (_) {
     return newState(now);
@@ -67,7 +87,7 @@ export function load(storage, now = Date.now()) {
 
 export function save(storage, state, now = Date.now()) {
   state.savedAt = now;
-  try { storage && storage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (_) { /* private mode etc. */ }
+  try { storage && storage.setItem(SAVE_KEY, JSON.stringify({ ...state, drones: undefined })); } catch (_) { /* private mode etc. */ }
 }
 
 export function clear(storage) {
@@ -75,5 +95,6 @@ export function clear(storage) {
     storage && storage.removeItem(SAVE_KEY);
     // Older prototype saves are no longer compatible; tidy them up.
     storage && storage.removeItem('hollow-orbit-save-v1');
+    for (const key of OLD_KEYS) storage && storage.removeItem(key);
   } catch (_) { /* ignore */ }
 }

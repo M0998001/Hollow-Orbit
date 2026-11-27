@@ -20,11 +20,11 @@ syncDoors(state);
 const eng = makeEngineer(state.player);
 let selection = null;
 let lastRoom = null;
-let lastBeacon = null;
+let lastBeacon = null, deselectTimer = 0;
 let dirty = false, saveClock = 0, lastT = 0, workFx = 0, completeTimer = null;
 
 function makeEngineer(tile) {
-  return { x: tile.x, y: tile.y, tile: { ...tile }, path: [], pending: null, work: null, facing: 1 };
+  return { x: tile.x, y: tile.y, tile: { ...tile }, path: [], pending: null, work: null, facing: 1, back: false };
 }
 
 const renderer = createRenderer(canvas);
@@ -81,7 +81,7 @@ function useTarget(target, fromButton = false) {
     return;
   }
   sfx.tap();
-  const pos = targetPos(target);
+  const pos = targetPos(target, state);
   if (!eng.path.length && isAdjacent(eng.tile, pos)) {
     if (eng.work && sameTarget(eng.work.target, target)) return;
     startWork(target);
@@ -98,7 +98,7 @@ function useTarget(target, fromButton = false) {
 const sameTarget = (a, b) => a && b && a.type === b.type && a.id === b.id;
 
 function startWork(target) {
-  const pos = targetPos(target);
+  const pos = targetPos(target, state);
   face(pos.x - eng.tile.x, pos.y - eng.tile.y);
   const dur = workTime(state, target);
   if (dur <= 0) { resolve(target); return; }
@@ -111,13 +111,18 @@ function resolve(target) {
   handleEvents(result.events);
   handleEvents(syncDoors(state));
   ui.toast(result.message, result.ok ? 'good' : 'error');
-  if (sameTarget(selection, target) && (!isInteractive(state, target) || (result.ok && !describe(state, target)?.repeatable))) selection = null;
+  // Leave the card up for a moment so the result can be read, then tidy it away.
+  if (sameTarget(selection, target) && (!isInteractive(state, target) || (result.ok && !describe(state, target)?.repeatable))) {
+    clearTimeout(deselectTimer);
+    deselectTimer = setTimeout(() => { if (sameTarget(selection, target)) selection = null; }, 3500);
+  }
   persist();
 }
 
 function face(dx, dy) {
-  const sx = dx - dy; // screen-space x direction
+  const sx = dx - dy, sy = dx + dy; // screen-space direction
   if (Math.abs(sx) > 0.01) eng.facing = sx > 0 ? 1 : -1;
+  if (Math.abs(sy) > 0.01) eng.back = sy < 0; // walking "up" the screen shows the engineer's back
 }
 
 function updateMovement(dt) {
@@ -130,6 +135,7 @@ function updateMovement(dt) {
     if (dist <= budget + 1e-6) {
       eng.x = next.x; eng.y = next.y; eng.tile = { x: next.x, y: next.y };
       eng.path.shift(); budget -= dist;
+      state.player = { ...eng.tile };
       sfx.step();
       dirty = true;
       // A door could have closed or debris may block: re-check the route.
@@ -140,7 +146,7 @@ function updateMovement(dt) {
   }
   if (!eng.path.length && eng.pending) {
     const target = eng.pending; eng.pending = null;
-    if (isInteractive(state, target) && isAdjacent(eng.tile, targetPos(target))) startWork(target);
+    if (isInteractive(state, target) && isAdjacent(eng.tile, targetPos(target, state))) startWork(target);
   }
 }
 
@@ -150,7 +156,7 @@ function updateWork(dt) {
   workFx -= dt;
   if (workFx <= 0) {
     workFx = 0.09;
-    const p = targetPos(eng.work.target);
+    const p = targetPos(eng.work.target, state);
     renderer.fx.burst(p, eng.work.target.type === 'debris' ? '#ffd58a' : '#9ff7ff', 2);
     sfx.work();
   }
@@ -161,11 +167,13 @@ function updateWork(dt) {
 const DOOR_MESSAGES = {
   workshop: 'The Workshop door grinds open to the north.',
   comms: 'Comms Deck pressure lock released, to the north of the solar gallery.',
+  drones: 'The Drone Bay doors grind open, south of the reactor.',
 };
 function handleEvents(events) {
   for (const e of events) {
     switch (e.type) {
       case 'gain':
+        if (e.drone) { renderer.fx.floater(e.at, `+${e.amount} ⬡`, '#ffd58a'); sfx.drone(); break; }
         renderer.fx.floater(e.at, e.res === 'parts' ? `+${e.amount} ⚙︎` : `+${e.amount} ⬡`, e.res === 'parts' ? '#a9d4ff' : '#ffd58a');
         renderer.fx.burst(e.at, e.res === 'parts' ? '#a9d4ff' : '#ffd58a', 10);
         e.res === 'parts' ? sfx.part() : sfx.gain();
@@ -183,6 +191,8 @@ function handleEvents(events) {
         if (DOOR_MESSAGES[e.id]) setTimeout(() => ui.toast(DOOR_MESSAGES[e.id], 'good'), 2600);
         break;
       case 'error': sfx.error(); break;
+      case 'drift': renderer.fx.ring(e.at, '#ffd58a'); renderer.fx.burst(e.at, '#ffd58a', 8); break;
+      case 'droneGrab': renderer.fx.burst(e.at, '#ffd58a', 6); break;
       case 'craftQueued': renderer.fx.burst(e.at, '#9ff7ff', 6); break;
       case 'complete':
         if (!state.completeSeen) {

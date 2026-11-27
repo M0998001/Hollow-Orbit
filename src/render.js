@@ -1,6 +1,6 @@
 // Canvas renderer: isometric station, lighting, effects and hit testing.
-import { MAP_W, MAP_H, ROOMS, DOORS, MACHINES, DEBRIS, HOPPER_CAP, CRAFT_TIME } from './data.js';
-import { tileAt, roomAt, doorAt, isDoorOpen, FLOOR, WALL, DOOR } from './map.js';
+import { MAP_W, MAP_H, ROOMS, DOORS, MACHINES, HOPPER_CAP, CRAFT_TIME } from './data.js';
+import { tileAt, roomAt, doorAt, isDoorOpen, liveDebris, FLOOR, WALL, DOOR } from './map.js';
 import { isRestored, roomLit, roomAccessible, powerCap, targetPos } from './systems.js';
 
 export const TW = 64, TH = 32;
@@ -394,38 +394,137 @@ export function createRenderer(canvas) {
     ctx.textBaseline = 'alphabetic';
   }
 
+  // The engineer: a chunky, readable astronaut with front and back views,
+  // arm swing, a lit chest panel and a reflective visor.
   function drawEngineer(eng, t) {
     const p = project(eng.x, eng.y);
     const walking = eng.path.length > 0;
     const working = Boolean(eng.work);
-    const bob = walking ? Math.abs(Math.sin(t * 0.018)) * 2 : Math.sin(t * 0.0025) * 0.8;
-    const leg = walking ? Math.sin(t * 0.018) * 4 : 0;
-    const f = eng.facing;
+    const f = eng.facing, back = eng.back && !working;
+    const cycle = t * 0.016;
+    const bob = walking ? Math.abs(Math.sin(cycle)) * 2.2 : Math.sin(t * 0.0022) * 0.7;
+    const step = walking ? Math.sin(cycle) : 0;
+    const S = 1.12;
+    const outline = '#1b2738';
     ctx.save(); ctx.translate(p.x, p.y);
-    // tile ring
-    glow('#6affde', 10, () => ellipse(0, 4, 17, 8, null, '#7cfbe0', 1.4));
-    ellipse(0, 4, 10, 4.5, '#02080fcc');
+    // Tile ring + soft shadow
+    glow('#6affde', 10, () => ellipse(0, 4, 18, 8.5, null, '#7cfbe0aa', 1.4));
+    ellipse(0, 4, 12, 5, '#02080fcc');
+    ctx.scale(S, S);
     ctx.translate(0, -bob);
-    // legs
-    poly([[-6 + leg * f, 2], [-1 + leg * f, 2], [-1, -12], [-6, -12]], '#b9c8d6', '#2b3a4c');
-    poly([[1 - leg * f, 2], [6 - leg * f, 2], [6, -12], [1, -12]], '#d5e1ea', '#2b3a4c');
-    // backpack
-    poly([[-9 * f, -28], [-14 * f, -26], [-14 * f, -12], [-9 * f, -12]], '#6f8396', '#2b3a4c');
-    // torso
-    ctx.beginPath(); ctx.roundRect(-9, -30, 18, 20, 6); ctx.fillStyle = '#eef5fa'; ctx.fill(); ctx.strokeStyle = '#2b3a4c'; ctx.lineWidth = 1.2; ctx.stroke();
-    line(-9, -18, 9, -18, '#f0a24a', 2.5);
-    // arm
-    const reach = working ? Math.sin(t * 0.03) * 2 : 0;
-    if (working) line(6 * f, -24, (16 + reach) * f, -20, '#dde8f0', 4);
-    else line(8 * f, -25, 9 * f, -14 + (walking ? leg * 0.4 : 0), '#dde8f0', 4);
-    // helmet
-    ellipse(0, -38, 10, 10, '#f5f9fc', '#2b3a4c', 1.2);
-    ctx.beginPath(); ctx.ellipse(3 * f, -38, 6.5, 5.2, 0, 0, Math.PI * 2); ctx.fillStyle = '#1f6d8a'; ctx.fill();
-    ellipse(4.5 * f, -40, 2, 1.4, '#bff6ff');
-    // antenna light
-    line(-5 * f, -46, -6 * f, -52, '#9fb2c4', 1.2);
-    statusLight(-6 * f, -53, true, t);
+
+    const suit = (x, y, w, h) => {
+      const g = ctx.createLinearGradient(x, 0, x + w, 0);
+      g.addColorStop(0, '#ffffff'); g.addColorStop(0.55, '#e6eef5'); g.addColorStop(1, '#b8c7d6');
+      return g;
+    };
+    const limb = (x1, y1, x2, y2, w, color) => { ctx.lineCap = 'round'; line(x1, y1, x2, y2, outline, w + 2.4); line(x1, y1, x2, y2, color, w); };
+
+    // Backpack behind the body (front view)
+    if (!back) {
+      ctx.beginPath(); ctx.roundRect(-10 - 2 * f, -33, 20, 21, 5); ctx.fillStyle = '#7d90a3'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 1.2; ctx.stroke();
+    }
+    // Legs and boots
+    const legSwing = step * 3.5;
+    for (const side of [-1, 1]) {
+      const sw = legSwing * side;
+      limb(side * 4, -13, side * 4 + sw * 0.6, -3, 6, side * f > 0 ? '#e9f0f6' : '#cdd9e4');
+      ctx.beginPath(); ctx.roundRect(side * 4 + sw * 0.6 - 4 + f, -4, 8, 5, 2.5); ctx.fillStyle = '#3d4b5e'; ctx.fill();
+      ctx.strokeStyle = outline; ctx.lineWidth = 1; ctx.stroke();
+    }
+    // Far arm (behind torso)
+    const armSwing = walking ? -step * 4 : 0;
+    if (!working) limb(-8 * f, -28, -9 * f - armSwing * f * 0.3, -17 + Math.abs(armSwing) * 0.2, 4.5, '#c7d4e0');
+    // Torso
+    ctx.beginPath(); ctx.roundRect(-10, -34, 20, 22, 7);
+    ctx.fillStyle = suit(-10, -34, 20, 22); ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 1.3; ctx.stroke();
+    // Belt
+    ctx.fillStyle = '#4a5a6e'; ctx.fillRect(-10, -16.5, 20, 3);
+    if (back) {
+      // Life-support pack with twin tanks and a status light
+      ctx.beginPath(); ctx.roundRect(-9, -33, 18, 19, 4); ctx.fillStyle = '#8193a6'; ctx.fill(); ctx.strokeStyle = outline; ctx.stroke();
+      for (const x of [-4.5, 4.5]) { ctx.beginPath(); ctx.roundRect(x - 3, -31, 6, 15, 3); ctx.fillStyle = '#f0a24a'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 0.8; ctx.stroke(); }
+      statusLight(0, -22, true, t);
+    } else {
+      // Chest panel with blinking lights
+      ctx.beginPath(); ctx.roundRect(-5 + 2 * f, -29, 10, 7, 2); ctx.fillStyle = '#2b3a4e'; ctx.fill();
+      const blink = Math.sin(t * 0.005) > 0;
+      ellipse(-2 + 2 * f, -25.5, 1.4, 1.4, blink ? '#6dffd9' : '#2f7d6d');
+      ellipse(2 + 2 * f, -25.5, 1.4, 1.4, blink ? '#8a5a2a' : '#ffb35c');
+      // Shoulder stripe
+      ctx.fillStyle = '#f0a24a'; ctx.fillRect(-10, -31, 4, 3); ctx.fillRect(6, -31, 4, 3);
+    }
+    // Near arm (in front); reaches toward the target while working
+    if (working) {
+      const reach = 15 + Math.sin(t * 0.03) * 2;
+      limb(7 * f, -28, reach * f, -24, 4.8, '#f2f6fa');
+      ellipse(reach * f + 1.5 * f, -24, 3, 3, '#f0a24a', outline, 1);
+      // Cutting-tool spark
+      if (Math.random() < 0.5) glow('#9ff', 8, () => ellipse(reach * f + 5 * f, -24 + (Math.random() - 0.5) * 3, 1.5, 1.5, '#e8ffff'));
+    } else {
+      const hx = 9 * f + armSwing * f * 0.3, hy = -16 + Math.abs(armSwing) * 0.2;
+      limb(8 * f, -28, hx, hy, 4.8, '#f2f6fa');
+      ellipse(hx, hy + 1, 2.8, 2.8, '#f0a24a', outline, 1);
+    }
+    // Helmet
+    const hg = ctx.createRadialGradient(-3, -47, 2, 0, -43, 13);
+    hg.addColorStop(0, '#ffffff'); hg.addColorStop(0.7, '#e3ebf2'); hg.addColorStop(1, '#a9b9c9');
+    ellipse(0, -43, 11.5, 11, hg, outline, 1.4);
+    // Neck ring
+    ctx.beginPath(); ctx.ellipse(0, -33.5, 8, 2.6, 0, 0, Math.PI * 2); ctx.fillStyle = '#5c6d82'; ctx.fill();
+    if (back) {
+      line(-8, -43, 8, -43, '#f0a24a', 2.2);
+    } else {
+      // Visor: gold-teal reflective glass with a highlight
+      const vg = ctx.createLinearGradient(-6 + 3 * f, -49, 6 + 3 * f, -37);
+      vg.addColorStop(0, '#53d6e8'); vg.addColorStop(0.55, '#1c5a7a'); vg.addColorStop(1, '#0e2b44');
+      ctx.beginPath(); ctx.ellipse(3 * f, -43, 8, 6.4, 0, 0, Math.PI * 2);
+      ctx.fillStyle = vg; ctx.fill(); ctx.strokeStyle = '#d9a64e'; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(3 * f - 2.5, -45.5, 3, 1.5, -0.4, 0, Math.PI * 2); ctx.fillStyle = '#e9fdffcc'; ctx.fill();
+    }
+    // Antenna with beacon
+    line(-6 * f, -52, -7.5 * f, -59, '#9fb2c4', 1.3);
+    statusLight(-7.5 * f, -60, true, t);
     ctx.restore();
+  }
+
+  function drawDock(state, m, t) {
+    const on = isRestored(state, m.id);
+    const p = project(m.x, m.y);
+    ellipse(p.x, p.y + 4, 30, 13, '#03081299');
+    box(p.x, p.y, 54, 10, on ? '#4f6a7e' : '#333e4f', on ? '#2c3e52' : '#202938', on ? '#22303f' : '#19202c', '#0007');
+    for (let i = 0; i < 3; i++) {
+      const cx = p.x - 14 + i * 14, cy = p.y - 12 + (i - 1) * -2;
+      const filled = i < state.droneCount;
+      ellipse(cx, cy, 6.5, 3.2, filled ? '#183847' : '#1d2532', on ? (filled ? '#7ff3dc' : '#4a6178') : '#3a4658', 1.2);
+    }
+    statusLight(p.x + 20, p.y - 8, on, t);
+  }
+
+  /** A maintenance drone hovering at fractional tile coordinates. */
+  function drawDrone(d, t, i) {
+    const p = project(d.x, d.y);
+    const hover = 30 + Math.sin(t * 0.004 + i * 2) * 3;
+    ellipse(p.x, p.y + 2, 10, 4.5, '#0006');
+    ctx.save(); ctx.translate(p.x, p.y - hover);
+    // Rotor blur
+    ctx.globalAlpha = 0.5;
+    ellipse(-10, -4, 7, 1.8, '#cfe7ff'); ellipse(10, -4, 7, 1.8, '#cfe7ff');
+    ctx.globalAlpha = 1;
+    line(-9, -3, -3, -1, '#7d90a3', 1.5); line(9, -3, 3, -1, '#7d90a3', 1.5);
+    // Body
+    const g = ctx.createLinearGradient(0, -8, 0, 8);
+    g.addColorStop(0, '#d9e4ee'); g.addColorStop(1, '#6f8396');
+    ellipse(0, 0, 9, 6.5, g, '#1b2738', 1.2);
+    const working = d.work > 0;
+    glow('#6dffd9', 8, () => ellipse(0, 1, 3, 2, working ? '#ffe28a' : '#6dffd9'));
+    if (d.carry) glow('#ffcf6e', 12, () => ellipse(0, 9, 3.5, 3.5, '#ffd58a'));
+    ctx.restore();
+    if (working) {
+      ctx.globalAlpha = 0.35 + 0.3 * Math.sin(t * 0.03);
+      line(p.x, p.y - hover + 6, p.x + 10, p.y + 2, '#9ff7ff', 2);
+      ctx.globalAlpha = 1;
+    }
   }
 
   function drawBeacon(pos, t) {
@@ -452,8 +551,8 @@ export function createRenderer(canvas) {
     ctx.globalAlpha = 1;
   }
 
-  function drawSelection(target, t) {
-    const pos = targetPos(target);
+  function drawSelection(target, t, state) {
+    const pos = targetPos(target, state);
     if (!pos) return;
     const p = project(pos.x, pos.y);
     const s = 1 + 0.05 * Math.sin(t * 0.008);
@@ -470,7 +569,7 @@ export function createRenderer(canvas) {
   }
   function floater(pos, text, color) {
     const p = project(pos.x, pos.y);
-    const stack = floaters.filter(f => f.t < 0.3).length;
+    const stack = floaters.filter(f => f.t < 0.6 && Math.abs(f.x - p.x) < 40).length;
     floaters.push({ x: p.x, y: p.y - 40 - stack * 16, text, color, t: 0 });
   }
   function ring(pos, color = '#7fffe0') { const p = project(pos.x, pos.y); rings.push({ x: p.x, y: p.y, t: 0, color }); }
@@ -480,7 +579,7 @@ export function createRenderer(canvas) {
     for (const p of particles) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 220 * dt; }
     particles = particles.filter(p => p.life > 0);
     for (const f of floaters) f.t += dt;
-    floaters = floaters.filter(f => f.t < 1.3);
+    floaters = floaters.filter(f => f.t < 2.2);
     for (const r of rings) r.t += dt;
     rings = rings.filter(r => r.t < 0.9);
     shake = Math.max(0, shake - dt * 30);
@@ -496,10 +595,10 @@ export function createRenderer(canvas) {
     }
     ctx.textAlign = 'center';
     for (const f of floaters) {
-      ctx.globalAlpha = f.t < 0.9 ? 1 : 1 - (f.t - 0.9) / 0.4;
+      ctx.globalAlpha = f.t < 1.6 ? 1 : 1 - (f.t - 1.6) / 0.6;
       ctx.font = 'bold 15px system-ui, sans-serif';
       ctx.lineWidth = 4; ctx.strokeStyle = '#050a14';
-      const y = f.y - f.t * 28;
+      const y = f.y - Math.min(f.t, 1) * 30 - Math.max(0, f.t - 1) * 8;
       ctx.strokeText(f.text, f.x, y); ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, y);
     }
     ctx.globalAlpha = 1;
@@ -550,7 +649,7 @@ export function createRenderer(canvas) {
     ctx.setTransform(zoom, 0, 0, zoom, a.x - cam.x * zoom + sx * dpr, a.y - cam.y * zoom + sy * dpr);
 
     drawFloor(state, t);
-    if (f.selection) drawSelection(f.selection, t);
+    if (f.selection) drawSelection(f.selection, t, state);
     drawRoute(eng, t);
 
     const playerRoom = roomAt(Math.round(eng.x), Math.round(eng.y));
@@ -560,16 +659,17 @@ export function createRenderer(canvas) {
       if (type === WALL) list.push({ d: x + y, fn: () => drawWall(x, y, playerRoom) });
       else if (type === DOOR) { const door = doorAt(x, y); list.push({ d: x + y + 0.02, fn: () => drawDoor(state, door, t, dt, playerRoom) }); }
     }
-    for (const d of DEBRIS) if (!state.cleared.includes(d.id)) list.push({ d: d.x + d.y, fn: () => drawDebris(d, t) });
-    const drawers = { reactor: () => drawReactor(state, t), recycler: m => drawRecycler(state, m, t), fabricator: m => drawFabricator(state, m, t), locker: m => drawLocker(state, m, t), solar: m => drawSolarConsole(state, m, t), comms: m => drawComms(state, m, t) };
+    for (const d of liveDebris(state)) list.push({ d: d.x + d.y, fn: () => drawDebris(d, t) });
+    (state.drones || []).forEach((dr, i) => list.push({ d: dr.x + dr.y + 0.6, fn: () => drawDrone(dr, t, i) }));
+    const drawers = { reactor: () => drawReactor(state, t), recycler: m => drawRecycler(state, m, t), fabricator: m => drawFabricator(state, m, t), locker: m => drawLocker(state, m, t), solar: m => drawSolarConsole(state, m, t), comms: m => drawComms(state, m, t), dock: m => drawDock(state, m, t) };
     for (const m of MACHINES) list.push({ d: m.x + m.y, fn: () => drawers[m.kind](m) });
     list.push({ d: 27, fn: () => drawSolarPanels(state, t) });
-    list.push({ d: 23.5, fn: () => drawDormantDrones(t) });
+    if (!isRestored(state, 'dock')) list.push({ d: 23.5, fn: () => drawDormantDrones(t) });
     list.push({ d: eng.x + eng.y + 0.05, fn: () => drawEngineer(eng, t) });
     list.sort((p, q) => p.d - q.d);
     for (const item of list) item.fn();
 
-    if (f.beacon) drawBeacon(targetPos(f.beacon), t);
+    if (f.beacon) drawBeacon(targetPos(f.beacon, state), t);
     drawEffects();
 
     // Darkness with a helmet-lamp hole around the engineer
@@ -582,7 +682,7 @@ export function createRenderer(canvas) {
       g.addColorStop(1, `rgba(2,4,12,${0.82 * darkness})`);
       ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
     }
-    if (f.beacon) drawOffscreenArrow(targetPos(f.beacon), t);
+    if (f.beacon) drawOffscreenArrow(targetPos(f.beacon, state), t);
   }
 
   // ---------- hit testing ----------
@@ -595,7 +695,7 @@ export function createRenderer(canvas) {
       const p = project(pos.x, pos.y);
       if (Math.abs(w.x - p.x) < half && w.y > p.y - up && w.y < p.y + 14) candidates.push({ target, d: pos.x + pos.y });
     };
-    for (const d of DEBRIS) if (!state.cleared.includes(d.id)) test(d, { type: 'debris', id: d.id }, d.big ? 40 : 30);
+    for (const d of liveDebris(state)) test(d, { type: 'debris', id: d.id }, d.big ? 40 : 30);
     for (const m of MACHINES) test(m, { type: 'machine', id: m.id }, m.kind === 'comms' ? 64 : 52);
     for (const d of DOORS) if (!isDoorOpen(state, d)) test(d, { type: 'door', id: d.id }, 34, 30);
     if (candidates.length) {

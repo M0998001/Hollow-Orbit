@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Milestone 0.4: Maintenance Drones
+
+Finishing the comms array unseals the **Drone Bay**. Restore the **Drone Dock** to wake your first drone, then build up to three. Drones fly out on their own to salvage debris and empty the recycler, then bring the scrap home. Space junk now keeps **drifting into the station**, so there's always something to collect. It never lands where it would block a door or a path.
+
 ## Milestone 0.3: The Station Wakes
 
 You wake alone on a dark station. Salvage scrap, restart the reactor, and bring six rooms back to life:
@@ -15,7 +19,7 @@ You wake alone on a dark station. Salvage scrap, restart the reactor, and bring 
 - **Workshop:** the **fabricator** turns 3 scrap into 1 part, and there's a locked supply locker to break open.
 - **Solar Gallery:** behind a jammed bulkhead. Realigning the solar wings adds power.
 - **Comms Deck:** the long-range array, which ends the milestone with a story beat.
-- **Drone Bay:** sealed until 0.4, with something blinking inside.
+- **Drone Bay:** sealed until the signal is found, with something blinking inside.
 
 **Power is a budget.** The reactor gives 4 power, and every restored machine draws some of it. You'll need the solar array before comms will fit.
 
@@ -29,7 +33,7 @@ Progress saves automatically on the device. To reset, use **☰ → Restart stat
 | --- | --- |
 | 0.2 | ✅ Engineer movement and touch controls |
 | 0.3 | ✅ Multi-room station, power budget, recycler, fabricator, story intro and ending |
-| 0.4 | Maintenance drones: automate salvage and collection |
+| 0.4 | ✅ Maintenance drones, drifting junk, redesigned engineer |
 | 0.5 | First asteroid expedition, following the signal |
 | 0.6 | Tower defense prototype |
 | 0.7 | Alien egg hatching and companion abilities |

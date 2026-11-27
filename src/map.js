@@ -26,8 +26,16 @@ export function tileAt(x, y) { return inBounds(x, y) ? tiles[idx(x, y)] : VOID; 
 export function roomAt(x, y) { return inBounds(x, y) ? roomIds[idx(x, y)] : null; }
 export function doorAt(x, y) { return DOORS.find(d => d.x === x && d.y === y) || null; }
 export function machineAt(x, y) { return MACHINES.find(m => m.x === x && m.y === y) || null; }
+/** Static debris that hasn't been cleared, plus junk that has drifted in. */
+export function liveDebris(state) {
+  const fixed = DEBRIS.filter(d => !state.cleared.includes(d.id));
+  return state.spawned && state.spawned.length ? fixed.concat(state.spawned) : fixed;
+}
+export function findDebris(state, id) {
+  return DEBRIS.find(d => d.id === id) || (state && state.spawned ? state.spawned.find(d => d.id === id) : null) || null;
+}
 export function debrisAt(x, y, state) {
-  return DEBRIS.find(d => d.x === x && d.y === y && !state.cleared.includes(d.id)) || null;
+  return liveDebris(state).find(d => d.x === x && d.y === y) || null;
 }
 
 export function isDoorOpen(state, door) {

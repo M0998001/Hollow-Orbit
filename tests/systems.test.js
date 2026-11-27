@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { newState, sanitize, load, save, SAVE_KEY } from '../src/state.js';
 import {
   interact, tick, syncDoors, objectiveTarget, currentObjective, powerCap, powerFree,
-  targetPos, applyOffline, describe, workTime,
+  targetPos, applyOffline, describe, workTime, findDriftSpot,
 } from '../src/systems.js';
-import { pathToAdjacent, findPath, passable } from '../src/map.js';
-import { DEBRIS, MACHINES, DOORS, SPAWN, RECYCLE_INTERVAL, HOPPER_CAP } from '../src/data.js';
+import { pathToAdjacent, findPath, passable, liveDebris } from '../src/map.js';
+import { DEBRIS, MACHINES, DOORS, SPAWN, RECYCLE_INTERVAL, HOPPER_CAP, DRIFT_MAX, DRIFT_INTERVAL } from '../src/data.js';
 
 const memoryStorage = () => {
   const m = new Map();
@@ -22,7 +22,7 @@ function autoplay(s, maxSteps = 500) {
   while (currentObjective(s).id !== 'done' && steps++ < maxSteps) {
     const target = objectiveTarget(s);
     assert.ok(target, `no target for objective ${currentObjective(s).id}`);
-    const path = pathToAdjacent(s, s.player, targetPos(target));
+    const path = pathToAdjacent(s, s.player, targetPos(target, s));
     assert.ok(path, `no path to ${target.type}:${target.id} during ${currentObjective(s).id}`);
     advance((path.length - 1) / 3.2);
     s.player = path[path.length - 1];
@@ -55,10 +55,11 @@ test('the full milestone can be completed by following the guidance beacon', () 
   const { seconds, steps } = autoplay(s);
   assert.equal(currentObjective(s).id, 'done');
   assert.ok(s.flags.signal);
+  assert.ok(s.droneCount >= 2);
   assert.equal(powerCap(s), 7);
   assert.ok(powerFree(s) >= 0);
   // A sanity check on pacing: the run should take a few minutes, not seconds or hours.
-  assert.ok(seconds > 60 && seconds < 1200, `took ${seconds.toFixed(0)}s over ${steps} steps`);
+  assert.ok(seconds > 90 && seconds < 1500, `took ${seconds.toFixed(0)}s over ${steps} steps`);
 });
 
 test('the reactor cannot be repaired without scrap, and power opens the workshop', () => {
@@ -141,4 +142,67 @@ test('pathfinding avoids debris', () => {
   const p = findPath(s, { x: 8, y: 11 }, { x: 8, y: 7 });
   assert.ok(p);
   assert.ok(!p.some(t => t.x === 7 && t.y === 7));
+});
+
+test('drifting junk never walls off any part of the station', () => {
+  const s = newState();
+  for (const d of DOORS) s.doors[d.id] = true;
+  s.machines.reactor = true; s.flags.signal = true;
+  for (let round = 0; round < 40; round++) {
+    s.spawned = []; s.cleared = [];
+    tick(s, DRIFT_INTERVAL * (DRIFT_MAX + 2));
+    assert.equal(s.spawned.length, DRIFT_MAX);
+    for (const m of MACHINES) assert.ok(pathToAdjacent(s, s.player, m), `round ${round}: ${m.id} cut off`);
+    for (const d of liveDebris(s)) assert.ok(pathToAdjacent(s, s.player, d), `round ${round}: debris ${d.id} cut off`);
+  }
+});
+
+test('drones salvage debris and empty the recycler on their own', () => {
+  const s = newState();
+  for (const d of DOORS) s.doors[d.id] = true;
+  Object.assign(s.machines, { reactor: true, recycler: true, solar: true, dock: true });
+  s.droneCount = 2;
+  s.hopper = HOPPER_CAP;
+  const before = liveDebris(s).length;
+  let gained = 0;
+  for (let i = 0; i < 600; i++) for (const e of tick(s, 0.1)) if (e.type === 'gain' && e.drone) gained += e.amount;
+  assert.ok(liveDebris(s).length < before, 'drones cleared some debris');
+  assert.ok(gained > HOPPER_CAP, `drones delivered ${gained} scrap`);
+  assert.equal(s.scrap, gained);
+});
+
+test('drones are capped and cost parts', () => {
+  const s = newState();
+  s.machines.reactor = true; s.machines.dock = true; s.droneCount = 1;
+  assert.equal(interact(s, { type: 'machine', id: 'dock' }).ok, false);
+  s.parts = 10; s.scrap = 20;
+  assert.ok(interact(s, { type: 'machine', id: 'dock' }).ok);
+  assert.ok(interact(s, { type: 'machine', id: 'dock' }).ok);
+  assert.equal(interact(s, { type: 'machine', id: 'dock' }).ok, false);
+  assert.equal(s.droneCount, 3);
+});
+
+test('milestone 0.3 saves upgrade and keep their progress', () => {
+  const store = memoryStorage();
+  store.setItem('hollow-orbit-save-v3', JSON.stringify({ version: 3, scrap: 9, parts: 2, cleared: ['c1'], machines: { reactor: true, comms: true }, flags: { signal: true }, doors: { workshop: true } }));
+  const s = load(store);
+  assert.equal(s.scrap, 9);
+  assert.equal(s.machines.comms, true);
+  assert.deepEqual(s.spawned, []);
+  assert.equal(s.droneCount, 0);
+});
+
+test('saved drifted junk is validated', () => {
+  const s = sanitize({ version: 4, spawned: [{ id: 'x1', x: 8, y: 8, scrap: 2 }, { id: 'x2', x: 9, y: 9, scrap: 2 }, { id: 'bad', x: 8, y: 10, scrap: 2 }, { id: 'x3', x: 8, y: 8, scrap: 99 }] });
+  assert.deepEqual(s.spawned.map(d => d.id), ['x1'], 'reactor tile, bad id and duplicate tile rejected');
+});
+
+test('a drift spot is only chosen in rooms the player can reach', () => {
+  const s = newState();
+  s.flags.signal = true;
+  for (let i = 0; i < 30; i++) {
+    const spot = findDriftSpot(s);
+    assert.ok(spot);
+    assert.ok(spot.x <= 12 && spot.y >= 7 && spot.y <= 12, 'core or cargo only');
+  }
 });

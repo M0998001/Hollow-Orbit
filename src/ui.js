@@ -96,7 +96,7 @@ export function createUI(handlers) {
     el.toast.textContent = message;
     el.toast.className = `toast show ${kind}`;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.toast.className = 'toast'; }, Math.min(6000, 2200 + message.length * 35));
+    toastTimer = setTimeout(() => { el.toast.className = 'toast'; }, Math.min(9000, 4500 + message.length * 45));
   }
 
   function banner(name, sub) {

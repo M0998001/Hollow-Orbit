@@ -29,7 +29,7 @@ export const DOORS = [
   { id: 'workshop', x: 10, y: 6,  rooms: ['core', 'workshop'], lock: { type: 'power' } },
   { id: 'solar',    x: 13, y: 10, rooms: ['core', 'solar'],    lock: { type: 'repair', cost: { parts: 1 } } },
   { id: 'comms',    x: 16, y: 6,  rooms: ['solar', 'comms'],   lock: { type: 'flag', flag: 'solarOnline' } },
-  { id: 'drones',   x: 10, y: 13, rooms: ['core', 'drones'],   lock: { type: 'future', label: 'Milestone 0.4' } },
+  { id: 'drones',   x: 10, y: 13, rooms: ['core', 'drones'],   lock: { type: 'flag', flag: 'signal' } },
 ];
 
 // Machines block their tile and are used from an adjacent tile.
@@ -75,6 +75,12 @@ export const MACHINES = [
     desc: 'A deep-space dish. If anyone is still out there, this is how you would hear them.',
     doneDesc: 'Locked onto a faint, repeating signal from the asteroid field.',
   },
+  {
+    id: 'dock', kind: 'dock', name: 'Drone Dock', room: 'drones', x: 10, y: 15,
+    cost: { parts: 2, scrap: 6 }, power: 1, flag: 'dronesOnline', verb: 'Wake the drones',
+    desc: 'Charging cradles for the station\'s maintenance drones. They stir whenever the signal pulses.',
+    doneDesc: 'Drones fly out on their own to salvage debris and empty the recycler, then bring the scrap back here.',
+  },
 ];
 
 export const DEBRIS = [
@@ -111,6 +117,17 @@ export const CRAFT_COST = { scrap: 3 };
 export const CRAFT_QUEUE_MAX = 5;
 export const OFFLINE_CAP_SECONDS = 8 * 3600;
 
+// Drones (milestone 0.4)
+export const MAX_DRONES = 3;
+export const DRONE_COST = { parts: 2, scrap: 4 };
+export const DRONE_SPEED = 2.2;      // tiles per second (drones fly over walls)
+export const DRONE_WORK = 1.4;       // seconds to salvage or empty the hopper
+export const DRONE_HOPPER_MIN = 4;   // drones empty the recycler once it holds this much
+
+// Space junk that keeps drifting in after the signal is found
+export const DRIFT_INTERVAL = 18;    // seconds between new debris
+export const DRIFT_MAX = 6;          // live drifted debris at once
+
 // How long the engineer works on each kind of interaction (seconds)
 export const WORK_TIME = { debris: 0.55, big: 0.9, restore: 1.1, collect: 0.3, craft: 0.35, locker: 0.7, door: 1.0, info: 0 };
 
@@ -122,5 +139,7 @@ export const OBJECTIVES = [
   { id: 'bulkhead',   title: 'Unjam the east bulkhead',      detail: 'Fabricate 1 part, then repair the bulkhead east of the reactor.' },
   { id: 'solar',      title: 'Bring the solar array online', detail: 'Realign the solar wings for 2 parts and 2 scrap. Adds 3 power.' },
   { id: 'comms',      title: 'Restore long-range comms',     detail: 'Costs 3 parts and 6 scrap, and draws 3 power. Check your power budget.' },
-  { id: 'done',       title: 'Signal acquired',              detail: 'Something is out there. The Drone Bay opens in milestone 0.4.' },
+  { id: 'dock',       title: 'Wake the drones',              detail: 'The signal unsealed the Drone Bay, south of the reactor. Restoring the dock costs 2 parts and 6 scrap.' },
+  { id: 'fleet',      title: 'Build a second drone',         detail: 'Tap the dock to build another drone for 2 parts and 4 scrap. Drones salvage and haul on their own.' },
+  { id: 'done',       title: 'Prepare for the expedition',   detail: 'Junk keeps drifting in, and your drones keep hauling. The asteroid expedition arrives in milestone 0.5.' },
 ];

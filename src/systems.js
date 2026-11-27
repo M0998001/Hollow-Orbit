@@ -3,12 +3,13 @@
 import {
   MACHINES, DEBRIS, DOORS, OBJECTIVES, ROOMS,
   RECYCLE_INTERVAL, HOPPER_CAP, CRAFT_TIME, CRAFT_COST, CRAFT_QUEUE_MAX,
-  OFFLINE_CAP_SECONDS, WORK_TIME,
+  OFFLINE_CAP_SECONDS, WORK_TIME, MAP_W, MAP_H,
+  MAX_DRONES, DRONE_COST, DRONE_SPEED, DRONE_WORK, DRONE_HOPPER_MIN, DRIFT_INTERVAL, DRIFT_MAX,
 } from './data.js';
-import { isDoorOpen } from './map.js';
+import { isDoorOpen, liveDebris, findDebris, passable, roomAt } from './map.js';
 
 export const machineById = id => MACHINES.find(m => m.id === id);
-export const debrisById = id => DEBRIS.find(d => d.id === id);
+export const debrisById = (id, s) => findDebris(s, id);
 export const doorById = id => DOORS.find(d => d.id === id);
 export const roomById = id => ROOMS.find(r => r.id === id);
 export const isRestored = (s, id) => Boolean(s.machines[id]);
@@ -26,6 +27,11 @@ export function canAfford(s, cost = {}) {
 }
 function pay(s, cost = {}) { for (const [k, v] of Object.entries(cost)) s[k] -= v; }
 function grant(s, reward = {}) { for (const [k, v] of Object.entries(reward)) s[k] = (s[k] || 0) + v; }
+function removeDebris(s, id) {
+  const i = s.spawned.findIndex(d => d.id === id);
+  if (i >= 0) s.spawned.splice(i, 1);
+  else if (!s.cleared.includes(id)) s.cleared.push(id);
+}
 
 const RES_NAMES = { scrap: 'scrap', parts: 'part' };
 export function costText(cost = {}) {
@@ -39,9 +45,9 @@ export function missingText(s, cost = {}) {
   return costText(lacking);
 }
 
-export function targetPos(target) {
+export function targetPos(target, s) {
   if (!target) return null;
-  const src = target.type === 'debris' ? debrisById(target.id)
+  const src = target.type === 'debris' ? debrisById(target.id, s)
     : target.type === 'machine' ? machineById(target.id)
     : target.type === 'door' ? doorById(target.id) : null;
   return src ? { x: src.x, y: src.y } : null;
@@ -50,14 +56,14 @@ export function targetPos(target) {
 /** Is this target something the engineer can still usefully walk up to? */
 export function isInteractive(s, target) {
   if (!target) return false;
-  if (target.type === 'debris') return !s.cleared.includes(target.id);
+  if (target.type === 'debris') return liveDebris(s).some(d => d.id === target.id);
   if (target.type === 'machine') return Boolean(machineById(target.id));
   if (target.type === 'door') { const d = doorById(target.id); return Boolean(d) && !isDoorOpen(s, d); }
   return false;
 }
 
 export function workTime(s, target) {
-  if (target.type === 'debris') return debrisById(target.id)?.big ? WORK_TIME.big : WORK_TIME.debris;
+  if (target.type === 'debris') return debrisById(target.id, s)?.big ? WORK_TIME.big : WORK_TIME.debris;
   if (target.type === 'door') return doorById(target.id)?.lock.type === 'repair' && canAfford(s, doorById(target.id).lock.cost) ? WORK_TIME.door : WORK_TIME.info;
   const m = machineById(target.id);
   if (!m) return 0;
@@ -67,6 +73,7 @@ export function workTime(s, target) {
   }
   if (m.kind === 'recycler') return s.hopper > 0 ? WORK_TIME.collect : WORK_TIME.info;
   if (m.kind === 'fabricator') return canAfford(s, CRAFT_COST) && s.craft.queue < CRAFT_QUEUE_MAX ? WORK_TIME.craft : WORK_TIME.info;
+  if (m.kind === 'dock') return canAfford(s, DRONE_COST) && s.droneCount < MAX_DRONES ? WORK_TIME.restore : WORK_TIME.info;
   return WORK_TIME.info;
 }
 
@@ -84,11 +91,11 @@ function checkRestore(s, m) {
  */
 export function interact(s, target) {
   const events = [];
-  const at = targetPos(target);
+  const at = targetPos(target, s);
   if (target.type === 'debris') {
-    const d = debrisById(target.id);
-    if (!d || s.cleared.includes(d.id)) return { ok: false, message: 'Already cleared.', events };
-    s.cleared.push(d.id);
+    const d = liveDebris(s).find(x => x.id === target.id);
+    if (!d) return { ok: false, message: 'Already cleared.', events };
+    removeDebris(s, d.id);
     s.scrap += d.scrap;
     events.push({ type: 'gain', res: 'scrap', amount: d.scrap, at });
     return { ok: true, message: `Salvaged ${d.scrap} scrap.`, events };
@@ -130,6 +137,7 @@ export function interact(s, target) {
     pay(s, m.cost);
     s.machines[m.id] = true;
     if (m.flag) s.flags[m.flag] = true;
+    if (m.kind === 'dock') s.droneCount = Math.max(1, s.droneCount);
     events.push({ type: 'restore', id: m.id, at });
     if (m.powerCap) events.push({ type: 'power', amount: m.powerCap, at });
     const messages = {
@@ -138,6 +146,7 @@ export function interact(s, target) {
       fabricator: 'Fabricator online. Tap it to turn 3 scrap into 1 part.',
       solar: 'Solar wings deployed. +3 power, and the Comms Deck pressure lock has released.',
       comms: 'Long-range array online... a signal is coming in.',
+      dock: 'The first drone lifts off its cradle and gets to work.',
     };
     if (m.id === 'comms') events.push({ type: 'complete', at });
     return { ok: true, message: messages[m.id] || `${m.name} restored.`, events };
@@ -150,6 +159,14 @@ export function interact(s, target) {
     events.push({ type: 'gain', res: 'scrap', amount, at });
     return { ok: true, message: `Collected ${amount} scrap from the recycler.`, events };
   }
+  if (m.kind === 'dock') {
+    if (s.droneCount >= MAX_DRONES) return { ok: false, message: `The dock is full: ${MAX_DRONES} drones.`, events };
+    if (!canAfford(s, DRONE_COST)) { events.push({ type: 'error', at }); return { ok: false, message: `A new drone costs ${costText(DRONE_COST)}. Needs ${missingText(s, DRONE_COST)} more.`, events }; }
+    pay(s, DRONE_COST);
+    s.droneCount += 1;
+    events.push({ type: 'restore', id: m.id, at });
+    return { ok: true, message: `Drone ${s.droneCount} is online.${s.droneCount === 2 ? ' Your fleet is growing.' : ''}`, events };
+  }
   if (m.kind === 'fabricator') {
     if (s.craft.queue >= CRAFT_QUEUE_MAX) return { ok: false, message: 'The fabricator queue is full.', events };
     if (!canAfford(s, CRAFT_COST)) { events.push({ type: 'error', at }); return { ok: false, message: `A part costs ${costText(CRAFT_COST)}. Needs ${missingText(s, CRAFT_COST)} more.`, events }; }
@@ -161,9 +178,11 @@ export function interact(s, target) {
   return { ok: true, message: m.doneDesc, events };
 }
 
-/** Advances production timers. Returns events. */
-export function tick(s, dt) {
+/** Advances production timers, drifting junk and drones. Returns events. */
+export function tick(s, dt, { offline = false } = {}) {
   const events = [];
+  drift(s, dt, events);
+  if (!offline) updateDrones(s, dt, events);
   if (isRestored(s, 'recycler') && s.hopper < HOPPER_CAP) {
     s.hopperTimer += dt;
     while (s.hopperTimer >= RECYCLE_INTERVAL && s.hopper < HOPPER_CAP) {
@@ -191,7 +210,7 @@ export function applyOffline(s, now = Date.now()) {
   const elapsed = Math.min(Math.max(0, (now - (Number.isFinite(s.savedAt) ? s.savedAt : now)) / 1000), OFFLINE_CAP_SECONDS);
   if (elapsed < 1) return null;
   const before = { scrap: s.hopper, parts: s.parts };
-  tick(s, elapsed);
+  tick(s, elapsed, { offline: true });
   const hopperGain = s.hopper - before.scrap, partGain = s.parts - before.parts;
   return hopperGain || partGain ? { hopper: hopperGain, parts: partGain, seconds: elapsed } : null;
 }
@@ -216,7 +235,7 @@ export function roomAccessible(s, roomId) {
 }
 /** Lit rooms have station power and an open door. */
 export function roomLit(s, roomId) {
-  return powerCap(s) > 0 && roomAccessible(s, roomId) && roomId !== 'drones';
+  return powerCap(s) > 0 && roomAccessible(s, roomId);
 }
 
 // ---------- Objectives ----------
@@ -228,6 +247,8 @@ const DONE = {
   bulkhead: s => Boolean(s.doors.solar),
   solar: s => isRestored(s, 'solar'),
   comms: s => isRestored(s, 'comms'),
+  dock: s => isRestored(s, 'dock'),
+  fleet: s => s.droneCount >= 2,
   done: () => false,
 };
 
@@ -251,14 +272,15 @@ export function objectiveProgress(s) {
     case 'bulkhead': return need({ parts: 1 });
     case 'solar': return need({ parts: 2, scrap: 2 });
     case 'comms': return `${need({ parts: 3, scrap: 6 })} · ${Math.min(3, Math.max(0, powerFree(s)))}/3 power`;
+    case 'dock': return need({ parts: 2, scrap: 6 });
+    case 'fleet': return need({ parts: 2, scrap: 4 });
     default: return 'Station stable';
   }
 }
 
 function nearestDebris(s, from) {
   let best = null, bestD = Infinity;
-  for (const d of DEBRIS) {
-    if (s.cleared.includes(d.id)) continue;
+  for (const d of liveDebris(s)) {
     const room = ROOMS.find(r => d.x >= r.x && d.x < r.x + r.w && d.y >= r.y && d.y < r.y + r.h);
     if (!room || !roomAccessible(s, room.id)) continue;
     const dist = Math.abs(d.x - from.x) + Math.abs(d.y - from.y);
@@ -290,6 +312,8 @@ export function objectiveTarget(s, from = s.player) {
     case 'bulkhead': return getParts(1, 0) || { type: 'door', id: 'solar' };
     case 'solar': return getParts(2, 2) || (s.scrap >= 2 ? machine('solar') : scrapSource(s, from));
     case 'comms': return getParts(3, 6) || (s.scrap >= 6 ? machine('comms') : scrapSource(s, from));
+    case 'dock': return getParts(2, 6) || (s.scrap >= 6 ? machine('dock') : scrapSource(s, from));
+    case 'fleet': return getParts(2, 4) || (s.scrap >= 4 ? machine('dock') : scrapSource(s, from));
     default: return null;
   }
 }
@@ -299,8 +323,8 @@ export function objectiveTarget(s, from = s.player) {
 export function describe(s, target) {
   if (!target) return null;
   if (target.type === 'debris') {
-    const d = debrisById(target.id);
-    const gone = s.cleared.includes(d.id);
+    const d = debrisById(target.id, s) || { id: target.id, scrap: 0 };
+    const gone = !liveDebris(s).some(x => x.id === d.id);
     return {
       kind: 'SALVAGE', title: d.big ? 'Hull wreckage' : 'Loose debris',
       desc: gone ? 'Cleared.' : d.big ? 'A twisted chunk of hull plating. It takes longer to cut apart but yields more.' : 'Scattered panels and conduit. Easy pickings.',
@@ -333,10 +357,137 @@ export function describe(s, target) {
   }
   const base = { kind: 'SYSTEM', title: m.name, desc: m.doneDesc };
   if (m.kind === 'recycler') return { ...base, meta: `HOPPER · ${s.hopper}/${HOPPER_CAP} SCRAP`, action: s.hopper ? `Collect ${s.hopper} scrap` : 'Hopper empty', enabled: s.hopper > 0 };
+  if (m.kind === 'dock') {
+    const full = s.droneCount >= MAX_DRONES;
+    return { ...base, meta: `DRONES · ${s.droneCount}/${MAX_DRONES}`, action: full ? 'Dock full' : `Build drone (${costText(DRONE_COST)})`, enabled: !full && canAfford(s, DRONE_COST), repeatable: true };
+  }
   if (m.kind === 'fabricator') {
     const meta = s.craft.queue ? `IN PRODUCTION · ${s.craft.queue}` : 'IDLE';
     return { ...base, meta, action: `Craft part (${costText(CRAFT_COST)})`, enabled: canAfford(s, CRAFT_COST) && s.craft.queue < CRAFT_QUEUE_MAX, repeatable: true };
   }
   const metas = { reactor: `OUTPUT · ${m.powerCap} ⚡︎`, solar: `OUTPUT · ${m.powerCap} ⚡︎`, comms: 'SIGNAL · LOCKED', locker: 'EMPTY' };
   return { ...base, meta: metas[m.kind] || 'ONLINE', action: null };
+}
+
+// ---------- Drifting junk (after the signal) ----------
+
+const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+/** Counts tiles reachable from the player: used to make sure new junk never walls anything off. */
+function reachableCount(s) {
+  const seen = new Set([s.player.y * MAP_W + s.player.x]);
+  const queue = [s.player];
+  for (let i = 0; i < queue.length; i++) {
+    for (const [dx, dy] of DIRS4) {
+      const x = queue[i].x + dx, y = queue[i].y + dy, k = y * MAP_W + x;
+      if (!seen.has(k) && passable(s, x, y)) { seen.add(k); queue.push({ x, y }); }
+    }
+  }
+  return seen.size;
+}
+
+/** Picks a floor tile where junk can land without blocking doors, machines or paths. */
+export function findDriftSpot(s, rng = Math.random) {
+  const candidates = [];
+  for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+    const room = roomAt(x, y);
+    if (!room || !roomAccessible(s, room) || !passable(s, x, y)) continue;
+    if (x === s.player.x && y === s.player.y) continue;
+    const crowded = DIRS4.some(([dx, dy]) => {
+      const nx = x + dx, ny = y + dy;
+      return !roomAt(nx, ny) || MACHINES.some(m => m.x === nx && m.y === ny) || liveDebris(s).some(d => d.x === nx && d.y === ny);
+    });
+    if (!crowded) candidates.push({ x, y });
+  }
+  const before = reachableCount(s);
+  for (let tries = 0; tries < 12 && candidates.length; tries++) {
+    const i = Math.floor(rng() * candidates.length);
+    const spot = candidates.splice(i, 1)[0];
+    s.spawned.push({ id: '_probe', ...spot, scrap: 0 });
+    const ok = reachableCount(s) === before - 1;
+    s.spawned.pop();
+    if (ok) return spot;
+  }
+  return null;
+}
+
+function drift(s, dt, events) {
+  if (!s.flags.signal || s.spawned.length >= DRIFT_MAX) { if (s.spawned.length >= DRIFT_MAX) s.driftTimer = 0; return; }
+  s.driftTimer += dt;
+  while (s.driftTimer >= DRIFT_INTERVAL && s.spawned.length < DRIFT_MAX) {
+    s.driftTimer -= DRIFT_INTERVAL;
+    const spot = findDriftSpot(s);
+    if (!spot) break;
+    const scrap = 1 + Math.floor(Math.random() * 3);
+    const d = { id: `x${s.nextDebrisId++}`, x: spot.x, y: spot.y, scrap, big: scrap === 3 };
+    s.spawned.push(d);
+    events.push({ type: 'drift', at: { x: d.x, y: d.y } });
+  }
+}
+
+// ---------- Drones ----------
+// Drones fly in straight lines (over walls), so they don't need pathfinding.
+// Runtime positions live in s.drones; only s.droneCount is meaningful in saves.
+
+const DOCK = MACHINES.find(m => m.id === 'dock');
+const HOME = { x: DOCK.x, y: DOCK.y - 0.6 };
+
+function syncDroneBodies(s) {
+  while (s.drones.length < s.droneCount) s.drones.push({ x: HOME.x + s.drones.length * 0.3, y: HOME.y, job: null, carry: 0, work: 0 });
+  if (s.drones.length > s.droneCount) s.drones.length = s.droneCount;
+}
+
+function pickJob(s, drone) {
+  const claimed = new Set(s.drones.filter(d => d !== drone && d.job).map(d => `${d.job.type}:${d.job.id}`));
+  if (isRestored(s, 'recycler') && s.hopper >= DRONE_HOPPER_MIN && !claimed.has('machine:recycler')) return { type: 'machine', id: 'recycler' };
+  let best = null, bestD = Infinity;
+  for (const d of liveDebris(s)) {
+    if (claimed.has(`debris:${d.id}`)) continue;
+    const room = roomAt(d.x, d.y);
+    if (!room || !roomAccessible(s, room)) continue;
+    const dist = Math.hypot(d.x - drone.x, d.y - drone.y);
+    if (dist < bestD) { bestD = dist; best = d; }
+  }
+  return best ? { type: 'debris', id: best.id } : null;
+}
+
+/** Moves a drone toward a point; returns true on arrival. */
+function fly(drone, to, dt) {
+  const dx = to.x - drone.x, dy = to.y - drone.y, dist = Math.hypot(dx, dy), step = DRONE_SPEED * dt;
+  if (dist <= step) { drone.x = to.x; drone.y = to.y; return true; }
+  drone.x += dx / dist * step; drone.y += dy / dist * step;
+  return false;
+}
+
+function updateDrones(s, dt, events) {
+  if (!isRestored(s, 'dock')) return;
+  syncDroneBodies(s);
+  for (const drone of s.drones) {
+    if (drone.carry > 0) {
+      // Returning home with cargo
+      if (fly(drone, HOME, dt)) {
+        s.scrap += drone.carry;
+        events.push({ type: 'gain', res: 'scrap', amount: drone.carry, at: { x: DOCK.x, y: DOCK.y }, drone: true });
+        drone.carry = 0; drone.job = null;
+      }
+      continue;
+    }
+    if (drone.job && !isInteractive(s, drone.job)) { drone.job = null; drone.work = 0; }
+    if (drone.job?.type === 'machine' && s.hopper === 0) { drone.job = null; drone.work = 0; }
+    if (!drone.job) drone.job = pickJob(s, drone);
+    if (!drone.job) { fly(drone, HOME, dt); continue; }
+    const pos = targetPos(drone.job, s);
+    const hover = { x: pos.x - 0.35, y: pos.y - 0.35 };
+    if (!fly(drone, hover, dt)) { drone.work = 0; continue; }
+    drone.work += dt;
+    if (drone.work < DRONE_WORK) continue;
+    drone.work = 0;
+    if (drone.job.type === 'debris') {
+      const d = liveDebris(s).find(x => x.id === drone.job.id);
+      if (d) { removeDebris(s, d.id); drone.carry = d.scrap; events.push({ type: 'droneGrab', at: pos }); }
+    } else if (s.hopper > 0) {
+      drone.carry = s.hopper; s.hopper = 0; events.push({ type: 'droneGrab', at: pos });
+    }
+    drone.job = drone.carry ? drone.job : null;
+  }
 }

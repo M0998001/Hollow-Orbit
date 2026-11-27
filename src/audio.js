@@ -58,6 +58,7 @@ export const sfx = {
   work: () => noise(0.08, { vol: 0.07, freq: 2600 }),
   gain: () => { tone(880, 0.08, { type: 'triangle', vol: 0.12 }); tone(1320, 0.12, { type: 'triangle', vol: 0.1, delay: 0.06 }); },
   part: () => { tone(520, 0.08, { type: 'square', vol: 0.05 }); tone(780, 0.14, { type: 'triangle', vol: 0.1, delay: 0.07 }); },
+  drone: () => { tone(988, 0.06, { type: 'sine', vol: 0.05 }); tone(1318, 0.08, { type: 'sine', vol: 0.04, delay: 0.05 }); },
   error: () => tone(180, 0.18, { type: 'sawtooth', vol: 0.06, slide: -60 }),
   door: () => { noise(0.5, { vol: 0.12, freq: 500 }); tone(90, 0.5, { type: 'sine', vol: 0.12, slide: 40 }); },
   restore: () => { [523, 659, 784].forEach((f, i) => tone(f, 0.18, { type: 'triangle', vol: 0.12, delay: i * 0.08 })); },
