@@ -428,156 +428,262 @@ export function createRenderer(canvas) {
     ctx.restore();
   }
 
-  // ---------- objects ----------
-  function drawDebris(d, t) {
-    const p = project(d.x, d.y);
-    const s = d.big ? 0.95 : 0.7;
-    ctx.save(); ctx.translate(p.x, p.y); ctx.scale(s, s);
-    ellipse(0, 9, 26, 10, '#03081299');
-    poly([[-24, 2], [-10, -7], [2, -2], [-7, 10]], '#778da3', '#c2d4db', 1.5);
-    poly([[-5, 7], [10, -17], [25, -12], [19, 9]], '#455970', '#8daabd', 1.5);
-    poly([[-5, -14], [6, -24], [14, -8]], '#8f685b', '#e3a789', 1.5);
-    if (d.big) poly([[-28, -4], [-18, -26], [-6, -20], [-12, 0]], '#5d6f86', '#9fb6c8', 1.5);
-    const spark = 1.6 + 1.6 * Math.sin(t * 0.006 + d.x * 3 + d.y);
-    glow('#f8ca83', 12, () => ellipse(18, -22, spark, spark, '#ffe2a3'));
+  // ---------- industrial equipment art kit ----------
+  const equipmentInk='#15222c';
+  function eqRect(x,y,w,h,r,fill,stroke=equipmentInk,lw=.85){
+    ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=fill;ctx.fill();
+    if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lw;ctx.stroke();}
+  }
+  function eqMetal(x,y,w,h,a,b,c){
+    const g=ctx.createLinearGradient(x,y,x+w,y+h);
+    g.addColorStop(0,a);g.addColorStop(.47,b);g.addColorStop(1,c);return g;
+  }
+  function eqPalette(on){
+    return on?{top:'#8b9da4',left:'#526873',right:'#344c59',edge:'#b4c5c5',accent:'#dd9858',light:'#8cf4d9'}
+      :{top:'#58636d',left:'#3c4954',right:'#263642',edge:'#778691',accent:'#9b714e',light:'#e88070'};
+  }
+  function eqBase(w,h,on){
+    const c=eqPalette(on);
+    ellipse(0,5,w*.55,w*.22,'#020810a0');
+    box(0,2,w+3,5,'#394d58','#23333e','#1b2933',equipmentInk);
+    box(0,-3,w,h,c.top,c.left,c.right,equipmentInk);
+    line(-w/2,-5,0,w/4-5,'#172832',1.7);line(0,w/4-5,w/2,-5,'#172832',1.7);
+    for(const x of [-w*.37,w*.37])ellipse(x,-6,1.3,1.2,c.edge,equipmentInk,.65);
+    line(-w*.29,w*.105-6,-w*.11,w*.195-6,c.accent,2.1);
+    return c;
+  }
+  function eqScreen(x,y,w,h,on,t){
+    eqRect(x,y,w,h,2,'#0e1c29','#708591',.9);
+    eqRect(x+2,y+2,w-4,h-4,1,on?'#1b535d':'#252f3a',null);
+    if(on){
+      const k=Math.floor(t*.003)%3;
+      for(let i=0;i<3;i++){
+        const yy=y+3+(h-6)*i/2;
+        line(x+3,yy,x+w-3-(i===k?Math.min(4,(w-6)/2):0),yy,i===0?'#a2ebd8':'#64aeaf',.75);
+      }
+    }else line(x+3,y+3,x+w-3,y+h-3,'#93665d',.8);
+  }
+  function eqVent(x,y,w,h,on){
+    eqRect(x,y,w,h,1.5,'#182a35','#71838d',.8);
+    for(let i=2;i<h-1;i+=2.7)line(x+2,y+i,x+w-2,y+i,on?'#687f88':'#414f59',.8);
+  }
+  function eqCable(points,color='#b8804e',width=1.7){
+    for(let i=1;i<points.length;i++){
+      const a=points[i-1],b=points[i];
+      line(a[0],a[1],b[0],b[1],'#101b25',width+1.7);line(a[0],a[1],b[0],b[1],color,width);
+    }
+  }
+  function eqDamage(x,y,w,h){
+    poly([[x,y],[x+w*.65,y-2],[x+w,y+h*.65],[x+w*.22,y+h]],'#22272e99');
+    line(x+w*.20,y,x+w*.46,y+h*.42,'#a98570',.8);
+    line(x+w*.46,y+h*.42,x+w*.36,y+h*.72,'#1b2730',1.2);
+    line(x+w*.46,y+h*.42,x+w*.8,y+h*.64,'#1b2730',1);
+  }
+  function drawDebris(d,t){
+    const p=project(d.x,d.y),seed=hashTile(d.x,d.y),s=d.big?1.03:.79;
+    if(!artVisible(p,60))return;
+    ctx.save();ctx.translate(p.x,p.y);ctx.scale(s,s);
+    ellipse(0,6,26,10,'#020812af');
+    // Torn alloy with actual thickness, panel fasteners and bright exposed edges.
+    poly([[-25,1],[-11,-7],[5,-2],[0,8],[-13,12],[-25,5]],'#23343f',equipmentInk,1);
+    poly([[-25,1],[-13,-10],[-1,-7],[7,-3],[-5,3],[-13,9]],eqMetal(-24,-10,31,18,'#bac8c7','#758b96','#435c68'),equipmentInk,1);
+    line(-22,0,-13,-7,'#d9e2db',.9);line(-12,7,4,-3,'#243943',1);
+    for(const [x,y] of [[-18,-1],[-9,3]])ellipse(x,y,1.35,1,'#1d2c34','#a8b8b9',.7);
+    // Stable variants: exposed electronics, torn tubing or a broken strut.
+    if(seed%3===0||d.big){
+      poly([[0,-6],[15,-15],[25,-8],[24,4],[9,10],[0,5]],'#20333c',equipmentInk);
+      poly([[0,-6],[15,-15],[25,-8],[10,2]],'#436d65','#182b32',1);
+      for(let i=0;i<3;i++){
+        const x=4+i*5,y=-6-i*2;
+        line(x,y,x+4,y+2,'#c8aa64',1);eqRect(x+1,y-1,3.1,3.1,.6,'#263b46',null);
+      }
+      line(10,2,24,-6,'#8f9e96',1);
+    }else if(seed%3===1){
+      eqCable([[3,5],[13,5],[20,-3],[15,-12]],'#a87b4c',4);
+      eqCable([[5,6],[19,1],[25,-8]],'#778e9b',3);
+      ellipse(15,-12,3.6,2.5,'#1b2831','#8fa6a9',1);
+      ellipse(25,-8,3,2.1,'#273742','#a1aaa7',.8);
+    }else{
+      poly([[2,7],[12,-16],[24,-11],[22,4],[10,10]],'#435762',equipmentInk);
+      poly([[12,-16],[17,-20],[28,-14],[24,-11]],'#91a1a3',equipmentInk);
+      line(12,-14,7,4,'#c99261',2.5);line(17,-11,14,6,'#263e47',1.5);
+    }
+    if(d.big){
+      poly([[-17,-5],[-18,-25],[-8,-29],[5,-19],[1,-8]],'#71818a',equipmentInk,1.1);
+      poly([[-18,-25],[-8,-29],[5,-19],[-6,-18]],'#a1b0b0',equipmentInk);
+      line(-15,-20,-7,-16,'#d5a16b',2.4);eqDamage(-11,-17,9,9);
+    }
+    eqCable([[-6,-5],[-2,-12],[7,-11],[11,-5]],'#c68b55',1.8);
+    eqCable([[-6,-3],[-1,-9],[8,-6]],'#638c98',1.4);
+    poly([[-19,10],[-14,8],[-10,10],[-14,13]],'#8a9699',equipmentInk,.7);
+    const pulse=.5+.5*Math.sin(t*.004+d.x*3+d.y);
+    glow('#ffc875',7+pulse*4,()=>ellipse(15,-10,1.15+pulse*.65,1.1,'#ffe5aa'));
     ctx.restore();
   }
 
-  function drawReactor(state, t) {
-    const on = isRestored(state, 'reactor');
-    const p = project(9, 9);
-    const pulse = 0.5 + 0.5 * Math.sin(t * 0.003);
-    ctx.save(); ctx.translate(p.x, p.y); ctx.scale(0.8, 0.8);
-    ellipse(0, 12, 38, 15, '#040b1b99');
-    ellipse(0, 6, 31, 15, '#152942');
-    ellipse(0, 4, 26, 12, on ? '#32a99b' : '#723f49');
-    glow(on ? '#6cffd6' : '#ff766b', on ? 22 + pulse * 16 : 10 + pulse * 8, () => ellipse(0, -18, 20, 20, on ? '#58f6cf' : '#c85a5e'));
-    ellipse(0, -21, 11, 12, on ? '#a4ffe5' : '#f0a58a');
-    poly([[-30, 3], [-20, -26], [-15, -26], [-22, 5]], '#5f7189', '#a6c4d5');
-    poly([[30, 3], [20, -26], [15, -26], [22, 5]], '#5f7189', '#a6c4d5');
-    if (on) {
-      ctx.globalAlpha = 0.5;
-      const r = 22 + ((t * 0.02) % 14);
-      ellipse(0, -18, r, r, null, '#7fffe0', 1.2);
-      ctx.globalAlpha = 1;
+  function drawReactor(state,t){
+    const on=isRestored(state,'reactor'),p=project(9,9),pulse=.5+.5*Math.sin(t*.003);
+    if(!artVisible(p,100))return;
+    ctx.save();ctx.translate(p.x,p.y);
+    const c=eqBase(51,9,on);
+    ellipse(0,-4,24,11,'#1c303c',c.edge,1);
+    eqRect(-15,-35,30,30,6,'#172c38',equipmentInk,1.3);
+    const core=eqMetal(-14,-31,28,24,on?'#a0fff1':'#796367',on?'#29a6ae':'#77444a',on?'#185b70':'#382b39');
+    for(const y of [-31,-9]){
+      ellipse(0,y,18,7,c.top,equipmentInk,1);
+      ellipse(0,y-1,12.5,4.4,on?'#2a777b':'#343f49',c.edge,.8);
     }
+    eqRect(-10,-29,20,18,4,core,c.edge,1);
+    if(on){
+      glow('#65f6de',12+pulse*7,()=>ellipse(0,-20,4+pulse,7,'#c3fff0'));
+      for(let i=0;i<3;i++){const y=-28+((t*.021+i*6)%16);line(-8,y,8,y,'#c6fff2aa',1);}
+    }else{
+      eqDamage(-8,-28,15,16);eqCable([[-7,-13],[-3,-8],[5,-10],[10,-5]],'#a7684b',1.2);
+    }
+    for(const x of [-21,21]){
+      eqRect(x-4,-33,8,30,2.4,c.left,c.edge);
+      line(x-1.7,-30,x-1.7,-8,c.edge,.9);
+      eqRect(x-5,-18,10,5,1,c.accent);
+      eqCable([[x,-7],[x,-3],[x*.67,2]],c.accent,2);
+    }
+    ellipse(0,-36,15,6,c.top,equipmentInk,1.1);
+    ellipse(0,-37,8,3.3,'#293e49',c.edge,.8);
+    eqRect(-7,-5,14,7,1.4,'#263b47',c.edge);
+    statusLight(0,-1,on,t);ctx.restore();
+  }
+  function statusLight(x,y,on,t){
+    const c=on?'#76ebc8':'#e97c73';
+    ctx.save();ctx.globalAlpha=on?1:.65+.35*Math.sin(t*.005);
+    ellipse(x,y,3.2,2.8,'#162732','#748991',.7);
+    glow(c,6,()=>ellipse(x,y,1.9,1.6,c));
     ctx.restore();
   }
 
-  function statusLight(x, y, on, t) {
-    const c = on ? '#6dffd9' : '#ff6f6f';
-    const blink = on ? 1 : 0.4 + 0.6 * (Math.sin(t * 0.006) > 0 ? 1 : 0);
-    ctx.globalAlpha = blink;
-    glow(c, 8, () => ellipse(x, y, 2.6, 2.6, c));
-    ctx.globalAlpha = 1;
-  }
-
-  function drawRecycler(state, m, t) {
-    const on = isRestored(state, m.id);
-    const p = project(m.x, m.y);
-    ellipse(p.x, p.y + 4, 26, 11, '#03081299');
-    box(p.x, p.y, 46, 22, on ? '#4f6a7e' : '#3b4656', on ? '#2c3e52' : '#232c3b', on ? '#22303f' : '#1b222e', '#0007');
-    // hopper
-    poly([[p.x - 15, p.y - 22], [p.x + 15, p.y - 22], [p.x + 10, p.y - 36], [p.x - 10, p.y - 36]], on ? '#6b8396' : '#4a5566', '#0007');
-    if (on && state.hopper > 0) {
-      const f = Math.min(1, state.hopper / hopperCap(state));
-      poly([[p.x - 9, p.y - 34], [p.x + 9, p.y - 34], [p.x + 9 - 2 * (1 - f), p.y - 34 + 10 * f], [p.x - 9 + 2 * (1 - f), p.y - 34 + 10 * f]], '#ffd38a');
+  function drawRecycler(state,m,t){
+    const on=isRestored(state,m.id),p=project(m.x,m.y);
+    if(!artVisible(p,90))return;
+    ctx.save();ctx.translate(p.x,p.y);const c=eqBase(46,17,on);
+    poly([[-23,-34],[-9,-41],[23,-30],[10,-23]],c.top,equipmentInk,1.1);
+    poly([[-23,-34],[10,-23],[8,-14],[-15,-22]],c.left,equipmentInk,1);
+    poly([[10,-23],[23,-30],[17,-19],[8,-14]],c.right,equipmentInk,1);
+    poly([[-17,-33],[-8,-37],[17,-30],[8,-26]],'#132631','#a0aeb0',.8);
+    if(on&&state.hopper>0){
+      const f=Math.min(1,state.hopper/hopperCap(state));
+      for(let i=0;i<Math.ceil(f*7);i++){
+        const x=-11+i*3.2,y=-33+(i%3)*1.65;
+        poly([[x,y],[x+4,y-2],[x+7,y+1],[x+2,y+3]],i%2?'#c6a376':'#9eafb3','#253541',.6);
+      }
     }
-    // gear
-    ctx.save(); ctx.translate(p.x - 11, p.y - 6); ctx.scale(1, 0.75);
-    ctx.rotate(on ? t * 0.003 : 0);
-    for (let i = 0; i < 6; i++) { ctx.rotate(Math.PI / 3); ctx.fillStyle = on ? '#9fb7c7' : '#5a6474'; ctx.fillRect(-1.5, -8, 3, 4); }
-    ellipse(0, 0, 5.5, 5.5, on ? '#9fb7c7' : '#5a6474');
-    ctx.restore();
-    statusLight(p.x + 12, p.y - 12, on, t);
-    if (on && state.hopper > 0) badge(p.x, p.y - 50, `⬡ ${state.hopper}`, state.hopper >= hopperCap(state) ? '#ffcf7a' : '#ffe6b8');
+    eqRect(-18,-18,26,17,2,c.right,c.edge);eqVent(-15,-15,10,10,on);
+    ctx.save();ctx.translate(4,-10);ctx.scale(1,.85);ctx.rotate(on?t*.003:0);
+    for(let i=0;i<8;i++){ctx.rotate(Math.PI/4);eqRect(-1.8,-8.3,3.6,4,1,c.edge,null);}
+    ellipse(0,0,5.4,5.4,c.top,equipmentInk);ellipse(0,0,2,2,c.right);ctx.restore();
+    eqRect(11,-19,9,15,2,c.left,c.edge);statusLight(15,-15,on,t);
+    if(!on)eqDamage(-10,-29,12,8);ctx.restore();
+    if(on&&state.hopper>0)badge(p.x,p.y-51,`⬡ ${state.hopper}`,state.hopper>=hopperCap(state)?'#ffcf7a':'#ffe6b8');
   }
-
-  function drawFabricator(state, m, t) {
-    const on = isRestored(state, m.id);
-    const busy = on && state.craft.queue > 0;
-    const p = project(m.x, m.y);
-    ellipse(p.x, p.y + 4, 28, 12, '#03081299');
-    box(p.x, p.y, 50, 16, on ? '#55708a' : '#3b4656', on ? '#2e4258' : '#232c3b', on ? '#24344a' : '#1b222e', '#0007');
-    diamond(p.x, p.y - 16, 30, 15, on ? '#1d3b46' : '#262e3b');
-    // arm
-    const swing = busy ? Math.sin(t * 0.012) * 6 : 0;
-    const bx = p.x + 16, by = p.y - 16;
-    const ex = p.x + 8 + swing, ey = p.y - 42;
-    const nx = p.x + swing * 0.6, ny = p.y - 26;
-    line(bx, by, bx, by - 22, on ? '#a9c1d1' : '#5f6a7a', 4);
-    line(bx, by - 22, ex, ey, on ? '#a9c1d1' : '#5f6a7a', 3.5);
-    line(ex, ey, nx, ny, on ? '#a9c1d1' : '#5f6a7a', 3);
-    if (busy) {
-      glow('#9ff', 12, () => ellipse(nx, ny + 2, 2.5, 2.5, '#dfffff'));
-      if (Math.random() < 0.3) spark(nx, ny + 2, '#bff');
-      // progress ring
-      const prog = state.craft.progress / CRAFT_TIME;
-      ctx.beginPath(); ctx.arc(p.x, p.y - 62, 9, 0, Math.PI * 2); ctx.strokeStyle = '#0009'; ctx.lineWidth = 4; ctx.stroke();
-      ctx.beginPath(); ctx.arc(p.x, p.y - 62, 9, -Math.PI / 2, -Math.PI / 2 + prog * Math.PI * 2); ctx.strokeStyle = '#8ff5e1'; ctx.lineWidth = 3; ctx.stroke();
-      ctx.font = 'bold 9px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#dffcf6';
-      ctx.fillText(String(state.craft.queue), p.x, p.y - 59);
+  function drawFabricator(state,m,t){
+    const on=isRestored(state,m.id),busy=on&&state.craft.queue>0,p=project(m.x,m.y);
+    if(!artVisible(p,100))return;
+    ctx.save();ctx.translate(p.x,p.y);const c=eqBase(48,13,on);
+    diamond(0,-15,34,16,'#172a35',c.edge,1.2);
+    diamond(0,-15,26,11,'#314c55','#7a918e',.8);
+    for(const x of [-17,17]){
+      eqRect(x-2.7,-44,5.4,28,1.5,c.left,c.edge);line(x,-42,x,-19,'#a0afb3',.8);
     }
-    statusLight(p.x - 14, p.y - 6, on, t);
-  }
-
-  function drawLocker(state, m, t) {
-    const open = isRestored(state, m.id);
-    const p = project(m.x, m.y);
-    ellipse(p.x, p.y + 3, 18, 8, '#03081299');
-    box(p.x, p.y, 30, 44, '#4e5d70', '#2d394a', '#253040', '#0007');
-    if (open) poly([[p.x - 15, p.y - 2], [p.x - 25, p.y - 8], [p.x - 25, p.y - 50], [p.x - 15, p.y - 44]], '#3c4a5c', '#0007');
-    else { line(p.x - 7, p.y - 30, p.x - 7, p.y - 20, '#9fb2c4', 2); statusLight(p.x + 8, p.y - 34, false, t); }
-  }
-
-  function drawSolarConsole(state, m, t) {
-    const on = isRestored(state, m.id);
-    const p = project(m.x, m.y);
-    ellipse(p.x, p.y + 3, 20, 9, '#03081299');
-    box(p.x, p.y, 34, 18, '#4c6075', '#2b394b', '#222e3e', '#0007');
-    poly([[p.x - 12, p.y - 20], [p.x + 4, p.y - 28], [p.x + 4, p.y - 42], [p.x - 12, p.y - 34]], on ? '#2bc3b0' : '#3d2d3c', '#0009');
-    if (on) line(p.x - 9, p.y - 31, p.x + 1, p.y - 36, '#c2fff3', 1.5);
-    statusLight(p.x + 9, p.y - 14, on, t);
-  }
-
-  function drawSolarPanels(state, t) {
-    const on = isRestored(state, 'solar');
-    for (let y = 7; y <= 12; y += 1) {
-      const p = project(20.6, y), q = project(22.4, y);
-      line(p.x, p.y, q.x, q.y, '#3a4a60', 2);
+    eqRect(-20,-46,40,6,2,c.top,equipmentInk);line(-15,-43,15,-43,c.edge,1);
+    const sx=busy?Math.sin(t*.010)*9:4,ey=-35+(busy?Math.cos(t*.009)*2:0);
+    eqRect(sx-4,-45,8,8,2,c.accent);
+    line(sx,-39,sx*.72,ey,'#14232d',6);line(sx,-39,sx*.72,ey,c.edge,3.4);
+    ellipse(sx*.72,ey,3,3,c.accent,equipmentInk,.8);
+    line(sx*.72,ey,sx*.54,-25,c.edge,3.5);eqRect(sx*.54-3,-28,6,6,1,c.right,c.edge);
+    if(busy){
+      const x=sx*.54;
+      glow('#8de9ff',9,()=>{line(x,-22,x,-17,'#c8ffff',1.7);ellipse(x,-17,2.3,1.7,'#e4ffff');});
+      for(let i=0;i<3;i++){const k=(t*.007+i*.31)%1;line(x+(i-1)*k*9,-19-k*5,x+(i-1)*k*12,-19-k*7,'#ffd39a',.8);}
+      diamond(0,-17,8+Math.max(0,Math.min(1,state.craft.progress/CRAFT_TIME))*11,5,'#9bb4bb','#354c57',.7);
+    }else if(!on){eqDamage(-11,-14,15,9);eqCable([[-14,-19],[-9,-13],[-4,-16]],'#956c49',1.5);}
+    eqScreen(-19,-11,12,9,on,t);statusLight(15,-9,on,t);ctx.restore();
+    if(busy){
+      const prog=Math.max(0,Math.min(1,state.craft.progress/CRAFT_TIME));
+      ctx.save();ctx.beginPath();ctx.arc(p.x,p.y-61,9,0,Math.PI*2);ctx.strokeStyle='#0b1824';ctx.lineWidth=4;ctx.stroke();
+      ctx.beginPath();ctx.arc(p.x,p.y-61,9,-Math.PI/2,-Math.PI/2+prog*Math.PI*2);ctx.strokeStyle='#8ff5e1';ctx.lineWidth=3;ctx.stroke();
+      ctx.font='bold 9px system-ui';ctx.textAlign='center';ctx.fillStyle='#dffcf6';ctx.fillText(String(state.craft.queue),p.x,p.y-58);ctx.restore();
     }
-    for (let i = 0; i < 6; i++) {
-      const y = 7 + i;
-      const c = project(21.5, y);
-      if (on) {
-        const shimmer = 0.5 + 0.5 * Math.sin(t * 0.002 + i);
-        diamond(c.x, c.y - 10, TW * 1.5, TH * 0.75, mix('#1d3f78', '#3c74c2', shimmer), '#8fb6ff', 1);
-        line(c.x - TW * 0.37, c.y - 10, c.x + TW * 0.37, c.y - 10, '#9cc2ff44', 1);
-      } else {
-        poly([[c.x - 6, c.y - 4], [c.x + 6, c.y - 4], [c.x + 6, c.y - 22], [c.x - 6, c.y - 22]], '#25324a', '#45587a');
+  }
+  function drawLocker(state,m,t){
+    const open=isRestored(state,m.id),p=project(m.x,m.y);
+    if(!artVisible(p,80))return;
+    ctx.save();ctx.translate(p.x,p.y);const c=eqBase(29,39,open);
+    eqRect(-12,-40,23,36,2,'#152630',c.edge,1.1);
+    if(open){
+      for(const y of [-29,-17,-6])line(-10,y,9,y,'#647a84',1.3);
+      eqRect(-5,-17,9,6,1,'#b5a080','#51493c',.8);
+      poly([[-12,-40],[-24,-44],[-24,-8],[-12,-4]],c.left,c.edge,1);line(-21,-40,-21,-13,c.accent,1.7);
+    }else{
+      eqRect(-12,-40,23,35,2,eqMetal(-12,-40,23,35,'#9a9fa3','#6c818b','#40525d'),c.edge,1);
+      eqVent(-8,-35,14,9,false);eqRect(3,-23,4,12,1,'#243642',c.edge);
+      line(5,-21,5,-13,'#cbd3ce',1.3);line(-10,-10,0,-10,c.accent,2);
+      statusLight(-6,-20,false,t);eqDamage(-8,-17,8,7);
+    }ctx.restore();
+  }
+  function drawSolarConsole(state,m,t){
+    const on=isRestored(state,m.id),p=project(m.x,m.y);
+    if(!artVisible(p,80))return;
+    ctx.save();ctx.translate(p.x,p.y);const c=eqBase(35,14,on);
+    eqRect(-11,-31,22,17,3,c.left,c.edge);
+    poly([[-16,-26],[-12,-40],[11,-40],[17,-26]],c.top,equipmentInk,1.1);
+    poly([[-11,-29],[-8,-37],[8,-37],[12,-29]],on?'#214b59':'#25313d',equipmentInk);
+    if(on){
+      for(let i=0;i<3;i++)line(-8,-35+i*2.3,7,-35+i*2.3,'#7acdc9',.85);
+      line(-6,-31,0,-34,'#d6f8e6',1.2);line(0,-34,6,-30,'#d6f8e6',1.2);
+    }else eqDamage(-6,-36,12,7);
+    for(let i=0;i<3;i++)ellipse(-6+i*6,-23,1.6,1.4,i===0?c.light:c.accent,equipmentInk,.6);
+    eqVent(-10,-12,16,7,on);statusLight(12,-10,on,t);ctx.restore();
+  }
+  function drawSolarPanels(state,t){
+    const on=isRestored(state,'solar');
+    for(let y=7;y<=12;y++){
+      const p=project(20.6,y),q=project(22.4,y);
+      line(p.x,p.y,q.x,q.y,'#172633',5);line(p.x,p.y-1,q.x,q.y-1,'#728998',1.5);
+    }
+    for(let i=0;i<6;i++){
+      const c=project(21.5,7+i);if(!artVisible(c,100))continue;
+      if(on){
+        const shimmer=.5+.5*Math.sin(t*.0014+i),p={x:c.x,y:c.y-10};
+        deckRect(p,-.70,-.35,.70,.35,'#344956','#a5b6bd',1.2);
+        for(let u=0;u<4;u++)for(let v=0;v<3;v++){
+          const x=-.65+u*.325,y=-.30+v*.20;
+          deckRect(p,x,y,x+.29,y+.17,mix('#183a68','#386c9a',shimmer*.65),'#162a49',.55);
+        }
+        deckLine(p,0,-.34,0,.34,'#b2c7ce',1.2);
+      }else{
+        poly([[c.x-9,c.y-4],[c.x+9,c.y-4],[c.x+9,c.y-24],[c.x-9,c.y-24]],'#263b4e','#718794');
+        for(let j=0;j<3;j++)line(c.x-7,c.y-21+j*6,c.x+7,c.y-21+j*6,'#435d70',1.3);
+        line(c.x-6,c.y-24,c.x+6,c.y-24,'#ad8158',2);
       }
     }
   }
-
-  function drawComms(state, m, t) {
-    const on = isRestored(state, m.id);
-    const p = project(m.x, m.y);
-    ellipse(p.x, p.y + 3, 22, 9, '#03081299');
-    box(p.x, p.y, 34, 12, '#4c6075', '#2b394b', '#222e3e', '#0007');
-    line(p.x, p.y - 12, p.x, p.y - 34, '#8ea6ba', 4);
-    const turn = on ? Math.sin(t * 0.0006) : 0.6;
-    ctx.save(); ctx.translate(p.x, p.y - 42); ctx.rotate(-0.5 + turn * 0.15);
-    ellipse(0, 0, 22 * (0.75 + 0.25 * Math.abs(Math.cos(turn))), 12, on ? '#c9d9e6' : '#6b7787', '#1b2533', 1.5);
-    ellipse(0, 0, 13, 7, on ? '#a7bccb' : '#596473');
-    line(0, 0, 0, -16, '#c9d9e6', 1.5);
-    ctx.restore();
-    if (on) {
-      const k = (t * 0.0008) % 1;
-      ctx.globalAlpha = 1 - k;
-      ellipse(p.x, p.y - 58, 10 + k * 40, 5 + k * 20, null, '#8ff5e1', 1.5);
-      ctx.globalAlpha = 1;
-    }
-    statusLight(p.x + 10, p.y - 8, on, t);
+  function drawComms(state,m,t){
+    const on=isRestored(state,m.id),p=project(m.x,m.y);if(!artVisible(p,110))return;
+    ctx.save();ctx.translate(p.x,p.y);const c=eqBase(37,12,on);
+    eqRect(-5,-36,10,25,2,c.left,c.edge);line(-2,-34,-2,-15,c.edge,1);
+    eqCable([[5,-29],[12,-22],[11,-12]],c.accent,1.5);
+    const turn=on?Math.sin(t*.00065):.65;
+    ctx.save();ctx.translate(0,-41);ctx.rotate(-.48+turn*.18);
+    const w=22*(.80+.20*Math.abs(Math.cos(turn)));
+    ellipse(0,3,w,12,'#384d5a',equipmentInk,1.5);
+    ellipse(0,0,w,11.8,eqMetal(-w,-10,w*2,22,on?'#e1e7db':'#879496',on?'#9fb4bb':'#647780','#465d6b'),equipmentInk,1.1);
+    ellipse(0,0,w-4,8.2,'#405a68',c.edge,.8);
+    for(const x of [-1,1])line(x*(w-4),1,x*5,-3,c.top,1.2);
+    line(0,3,0,-15,'#263e48',3);line(0,3,0,-15,c.edge,1.4);
+    ellipse(0,-15,3.4,2.6,c.accent,equipmentInk,.8);
+    if(on)glow('#83f3dc',8,()=>ellipse(0,-16,1.5,1.5,'#b9fff0'));else eqDamage(4,-5,10,6);
+    ctx.restore();eqScreen(-15,-11,14,9,on,t);statusLight(13,-8,on,t);
+    if(on){
+      const k=(t*.0008)%1;ctx.save();ctx.globalAlpha=1-k;
+      ellipse(0,-58,10+k*34,5+k*17,null,'#8ff5e1',1.2);ctx.restore();
+    }ctx.restore();
   }
 
   function drawDormantDrones(t) {
@@ -737,17 +843,21 @@ export function createRenderer(canvas) {
     ctx.restore();
   }
 
-  function drawDock(state, m, t) {
-    const on = isRestored(state, m.id);
-    const p = project(m.x, m.y);
-    ellipse(p.x, p.y + 4, 30, 13, '#03081299');
-    box(p.x, p.y, 54, 10, on ? '#4f6a7e' : '#333e4f', on ? '#2c3e52' : '#202938', on ? '#22303f' : '#19202c', '#0007');
-    for (let i = 0; i < 3; i++) {
-      const cx = p.x - 14 + i * 14, cy = p.y - 12 + (i - 1) * -2;
-      const filled = i < state.droneCount;
-      ellipse(cx, cy, 6.5, 3.2, filled ? '#183847' : '#1d2532', on ? (filled ? '#7ff3dc' : '#4a6178') : '#3a4658', 1.2);
+  function drawDock(state,m,t){
+    const on=isRestored(state,m.id),p=project(m.x,m.y);
+    if(!artVisible(p,90))return;
+    ctx.save();ctx.translate(p.x,p.y);const c=eqBase(53,8,on);
+    // Three magnetic cradles with guide rails and charge contacts.
+    for(let i=0;i<3;i++){
+      const x=-15+i*15,y=-13+(i-1)*-2,filled=i<state.droneCount;
+      ellipse(x,y,7.3,4.5,'#132630',c.edge,1);
+      ellipse(x,y,4.6,2.5,filled?'#285b5b':'#293c49',on&&filled?'#8df1d4':c.right,1);
+      line(x-5,y-1,x-7,y-5,c.top,2);line(x+5,y-1,x+7,y-5,c.top,2);
+      for(const u of [-2,2])ellipse(x+u,y+1,1,1,filled&&on?'#b1f9df':'#b28a58');
     }
-    statusLight(p.x + 20, p.y - 8, on, t);
+    eqRect(-20,-27,11,13,2,c.left,c.edge);eqScreen(-18,-25,7,8,on,t);
+    eqCable([[-12,-15],[-8,-7],[12,-6]],c.accent,1.6);
+    statusLight(20,-7,on,t);if(!on)eqDamage(9,-10,12,8);ctx.restore();
   }
 
   /** A maintenance drone hovering at fractional tile coordinates. */
@@ -988,60 +1098,103 @@ export function createRenderer(canvas) {
   }
 
   // ---------- Hangar machines ----------
-  function drawShuttle(state, m, t) {
-    const on = isRestored(state, m.id);
-    const p = project(m.x, m.y);
-    diamond(p.x, p.y, TW * 1.1, TH * 1.1, '#1d2a3c', '#ffcf6e66', 1.5);
-    if (state.scene === 'asteroid') return; // it's away on the asteroid
-    drawCapsule(p.x, p.y, on, t, 1);
+  function drawShuttle(state,m,t){
+    const on=isRestored(state,m.id),p=project(m.x,m.y);
+    if(!artVisible(p,110))return;
+    deckRect(p,-.48,-.48,.48,.48,'#24343e','#81929a',1);
+    deckStripe(p,-.45,.28,.45,.44,'#d5a467');deckStripe(p,-.45,-.44,.45,-.28,'#d5a467');
+    if(state.scene==='asteroid')return;
+    drawCapsule(p.x,p.y,on,t,1);
   }
-  /** The shuttle / landing pod: a stubby capsule on landing legs. */
-  function drawCapsule(x, y, on, t, scale) {
-    ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale);
-    ellipse(0, 4, 30, 12, '#03081299');
-    for (const [lx, ly] of [[-18, 2], [18, 2], [0, 9]]) line(lx * 0.6, -14, lx, ly, '#8ea6ba', 2.5);
-    const g = ctx.createLinearGradient(-20, -50, 20, -10);
-    g.addColorStop(0, '#f2f6fa'); g.addColorStop(1, '#8fa3b6');
-    ctx.beginPath(); ctx.moveTo(-20, -14); ctx.quadraticCurveTo(-22, -50, 0, -60); ctx.quadraticCurveTo(22, -50, 20, -14); ctx.closePath();
-    ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = '#1b2738'; ctx.lineWidth = 1.4; ctx.stroke();
-    ctx.fillStyle = '#f0a24a'; ctx.fillRect(-20, -22, 40, 4);
-    ellipse(0, -40, 8, 7, on ? '#2bc3b0' : '#30394a', '#1b2738', 1.2);
-    if (on) { ellipse(-2, -42, 3, 2, '#d8fff6'); glow('#ffb35c', 14, () => ellipse(0, -12, 9, 3, '#ffcf8a')); }
-    statusLight(13, -30, on, t);
-    ctx.restore();
+  /** KX-class survey craft: same silhouette in the hangar and on asteroid KX-7. */
+  function drawCapsule(x,y,on,t,scale){
+    if(!artVisible({x,y},115))return;
+    ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+    const ink=equipmentInk,light=on?'#79efd9':'#dc7869';
+    const hull=eqMetal(-25,-56,50,53,on?'#fff4dc':'#c1c3b8',on?'#dfdfcf':'#8c9b9b',on?'#8299a0':'#4d6571');
+    const side=eqMetal(-27,-39,54,36,'#718997','#405c6b','#233847');
+    ellipse(0,5,30,11,'#020810b3');
+    // Landing gear, shock absorbers and magnetic feet.
+    for(const [lx,ly,attachX] of [[-24,2,-15],[24,2,15],[0,9,0]]){
+      line(attachX,-14,lx*.86,ly-4,ink,5);line(attachX,-14,lx*.86,ly-4,'#a8babd',2.6);
+      line(lx*.86,ly-4,lx,ly,'#7d949e',2.5);ellipse(lx,ly,5.7,2.3,'#283d49','#92a3a8',.8);
+    }
+    // Swept winglets and twin engine nacelles.
+    poly([[-10,-29],[-24,-31],[-29,-11],[-22,-4],[-7,-13]],side,ink,1.2);
+    poly([[10,-29],[24,-31],[29,-11],[22,-4],[7,-13]],side,ink,1.2);
+    for(const dir of [-1,1]){
+      const xx=dir*20;
+      eqRect(xx-5.3,-32,10.6,22,3.6,hull,ink,1.1);
+      eqRect(xx-4,-29,8,4,1.3,'#ce8a4d',ink,.7);eqVent(xx-3.7,-22,7.4,8,on);
+      ellipse(xx,-10,5,3,'#243b46','#a4b4b5',.8);
+      if(on)glow('#65ddec',7,()=>ellipse(xx,-9,2.7,1.3,'#b2ffff'));else eqDamage(xx-3,-16,6,7);
+      ellipse(xx,-30,1.4,1.4,dir<0?'#ef9383':'#81e8cc',ink,.6);
+    }
+    // Faceted pressure cabin and armored side skirts.
+    poly([[-15,-15],[-20,-32],[-13,-47],[0,-57],[13,-47],[20,-32],[15,-15],[0,-8]],hull,ink,1.35);
+    poly([[-15,-15],[0,-8],[15,-15],[19,-26],[11,-20],[0,-15],[-11,-20],[-19,-26]],side,ink,1);
+    poly([[-20,-32],[-13,-47],[-5,-52],[-10,-37],[-9,-22],[-15,-15]],'#9aabad99');
+    line(-12,-44,-17,-33,'#fff0d6',1.1);line(13,-43,17,-33,'#e5b278',1);
+    // Two-seat panoramic cockpit with structural mullion and reflections.
+    const glass=eqMetal(-12,-48,24,14,on?'#95e8ed':'#73868d',on?'#347a8d':'#364d5a','#102b41');
+    poly([[-12,-44],[0,-51],[12,-44],[11,-35],[0,-32],[-11,-35]],glass,'#b67c4e',1.35);
+    line(0,-50,0,-33,'#1c4354',1.2);line(-9,-43,-3,-46,'#d0f8f1bb',1.3);line(3,-46,8,-43,'#c1ebed88',.85);
+    poly([[-14,-32],[-9,-29],[0,-26],[9,-29],[14,-32],[13,-28],[0,-22],[-13,-28]],'#d58b49',ink,.65);
+    eqRect(-6,-21,12,9,2,'#526e79','#a9bab9',.8);line(-3,-18,3,-18,'#172c39',1.2);
+    ctx.font='bold 5px monospace';ctx.textAlign='center';ctx.fillStyle='#273d47';ctx.fillText('KX-07',0,-25);
+    line(-8,-50,-11,-58,'#9eb1b6',1.2);ellipse(-11,-58,1.5,1.5,light,ink,.7);
+    if(on){
+      ctx.save();ctx.globalAlpha=.65+.35*Math.sin(t*.003);
+      glow('#72f4d8',8,()=>ellipse(0,-11,2.5,1.5,'#a7ffe0'));ctx.restore();
+      ellipse(-14,-17,1.6,1.3,'#f9c589');ellipse(14,-17,1.6,1.3,'#f9c589');
+    }else{
+      eqDamage(5,-30,9,12);eqCable([[-15,-17],[-10,-13],[-6,-15]],'#a76a4d',1.4);
+      line(-25,-19,-20,-16,'#232f35',1.4);
+    }
+    statusLight(9,-19,on,t);ctx.restore();
   }
-  function drawLab(state, m, t) {
-    const on = isRestored(state, m.id);
-    const p = project(m.x, m.y);
-    ellipse(p.x, p.y + 3, 24, 10, '#03081299');
-    box(p.x, p.y, 42, 18, '#55708a', '#2e4258', '#24344a', '#0007');
-    poly([[p.x + 2, p.y - 20], [p.x + 16, p.y - 27], [p.x + 16, p.y - 41], [p.x + 2, p.y - 34]], on ? '#2a4f8a' : '#2f2a3c', '#0009');
-    if (on && state.crystals > 0) glow('#c08bff', 12, () => drawCrystal(p.x - 8, p.y - 18, 0.45, '#b98cff'));
-    statusLight(p.x - 12, p.y - 10, on, t);
+  function drawLab(state,m,t){
+    const on=isRestored(state,m.id),p=project(m.x,m.y);
+    if(!artVisible(p,90))return;
+    ctx.save();ctx.translate(p.x,p.y);const c=eqBase(43,14,on);
+    // Display, sample tray, microscope and instrument storage.
+    eqRect(3,-36,17,23,3,c.left,c.edge);eqScreen(5,-34,13,14,on,t);
+    diamond(-9,-15,17,9,'#243c49',c.edge,.8);
+    if(on&&state.crystals>0)glow('#c08bff',10,()=>drawCrystal(-9,-17,.40,'#b98cff'));
+    else {eqRect(-14,-21,5,7,2,'#506a74',c.edge);ellipse(-11.5,-21,2.5,1.4,c.accent);}
+    eqRect(-17,-11,23,12,2,c.right,c.edge);
+    for(const y of [-7,-2])line(-13,y,-1,y,c.edge,1);
+    eqRect(-16,-30,5,11,1,c.top,c.edge);line(-14,-29,-6,-33,c.edge,3);
+    ellipse(-5,-33,3,2,c.accent,equipmentInk,.7);statusLight(11,-8,on,t);
+    if(!on)eqDamage(8,-30,7,6);ctx.restore();
   }
 
   // ---------- Defense ----------
-  function drawPad(state, m, t) {
-    const p = project(m.x, m.y);
-    const built = isRestored(state, m.id);
-    if (!built) {
-      const pulse = 0.5 + 0.5 * Math.sin(t * 0.005 + m.x);
-      diamond(p.x, p.y, TW * 0.8, TH * 0.8, '#2a2a1a', '#ffcf6e', 1.5);
-      ctx.globalAlpha = 0.3 + pulse * 0.5;
-      diamond(p.x, p.y, TW * 0.55, TH * 0.55, null, '#ffcf6e', 1.2);
-      ctx.globalAlpha = 1;
-      return;
+  function drawPad(state,m,t){
+    const p=project(m.x,m.y),built=isRestored(state,m.id);
+    if(!artVisible(p,80))return;
+    ctx.save();ctx.translate(p.x,p.y);
+    if(!built){
+      const pulse=.5+.5*Math.sin(t*.005+m.x);
+      diamond(0,0,TW*.80,TH*.80,'#27323a','#cda368',1.2);
+      diamond(0,0,TW*.59,TH*.59,'#172631','#6c8290',1);
+      for(const x of [-15,15])ellipse(x,0,2.1,1.4,'#d3ac71','#24323d',.7);
+      ctx.save();ctx.globalAlpha=.3+pulse*.5;
+      diamond(0,0,TW*.42,TH*.42,null,'#ffcf6e',1.1);ctx.restore();
+      ctx.restore();return;
     }
-    const lvl = state.turretLevels[m.id] || 1;
-    ellipse(p.x, p.y + 3, 20, 9, '#03081299');
-    box(p.x, p.y, 34, 10, '#4c6075', '#2b394b', '#222e3e', '#0007');
-    line(p.x, p.y - 10, p.x, p.y - 24, '#8ea6ba', 5);
-    // Head: a coil that glows while charging
-    const g = ctx.createRadialGradient(p.x, p.y - 32, 1, p.x, p.y - 32, 11);
-    g.addColorStop(0, lvl > 1 ? '#fff6c8' : '#e8ffff'); g.addColorStop(1, lvl > 1 ? '#c98a2a' : '#2a8a9a');
-    glow(lvl > 1 ? '#ffd58a' : '#7ff3ff', 10 + 4 * Math.sin(t * 0.01), () => ellipse(p.x, p.y - 32, 8, 8, g, '#1b2738', 1.2));
-    for (let i = -1; i <= 1; i++) ellipse(p.x, p.y - 32 + i * 4, 9.5, 2, null, '#1b2738aa', 1);
-    if (lvl > 1) { ellipse(p.x - 11, p.y - 14, 2, 2, '#ffd58a'); ellipse(p.x + 11, p.y - 14, 2, 2, '#ffd58a'); }
+    const lvl=state.turretLevels[m.id]||1,c=eqBase(34,9,true),charge=lvl>1?'#ffd38c':'#7ff3ff';
+    eqRect(-6,-25,12,15,2,c.left,c.edge);ellipse(0,-25,13,6,c.top,equipmentInk,1);
+    for(const x of [-10,10]){
+      eqRect(x-3,-37,6,13,1.8,c.right,c.edge);
+      eqRect(x-3.5,-36,7,4,1,lvl>1?'#c99554':c.accent);line(x,-34,x*.70,-32,c.edge,2);
+    }
+    const g=ctx.createRadialGradient(0,-32,1,0,-32,11);
+    g.addColorStop(0,lvl>1?'#fff4ca':'#f0ffff');g.addColorStop(1,lvl>1?'#ab7336':'#287d8f');
+    glow(charge,8+3*Math.sin(t*.009),()=>ellipse(0,-32,7,8,g,equipmentInk,1));
+    for(let i=-1;i<=1;i++)ellipse(0,-32+i*4,8,2.3,null,'#233a47',.9);
+    if(lvl>1)for(const x of [-10,10])ellipse(x,-15,2,1.7,charge);
+    statusLight(0,-5,true,t);ctx.restore();
   }
   function drawMite(pos, mite, t) {
     const q = project(pos.x, pos.y);

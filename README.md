@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Visual pass 0.6.3: Salvage, equipment and survey craft
+
+Scrap resembles torn hull plates, damaged circuit boards, conduits and loose hardware, with stable tile-based variation for both fixed and drifting debris. Station equipment has distinct silhouettes and layered metal casings: a glass-core reactor, filling recycler hopper, animated fabricator gantry, opening locker, solar controls and cell arrays, communications dish, charging cradles, research bench and arc turrets. Damaged machines have worn surfaces and exposed wiring; restored machines display bright indicators and functional animation. The KX-07 survey craft has a panoramic cockpit, orange rescue livery, twin engine nacelles and landing gear, and appears with the same design on the asteroid. Existing controls, hit areas, progression and saves are unchanged.
+
 ## Visual pass 0.6.2: Industrial station
 
 The station has fabricated deck plates, recessed grates and service hatches, deterministic wear, seven room-specific paint schemes, reinforced hull ribs and utility conduits. Pressure doors have animated sliding leaves, recessed tracks, warning stripes and state-aware indicator lights. The existing low foreground cutaways, power-based room lighting, walkable grid and door interaction rules are preserved. No new dependencies or save data.
