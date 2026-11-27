@@ -137,89 +137,295 @@ export function createRenderer(canvas) {
     return best;
   }
 
-  function drawFloor(state, t) {
-    for (let sum = 0; sum < MAP_W + MAP_H; sum++) {
-      for (let y = 0; y < MAP_H; y++) {
-        const x = sum - y;
-        if (x < 0 || x >= MAP_W) continue;
-        const type = tileAt(x, y);
-        if (type !== FLOOR && type !== DOOR) continue;
-        const p = project(x, y);
-        const L = tileLight(x, y), K = tileKnown(x, y);
-        const alt = (x + y) % 2 === 0;
-        const dark = mix(alt ? '#0c111d' : '#0e1420', alt ? '#1a2336' : '#1c2639', K);
-        const lit = alt ? '#2d4659' : '#314e62';
-        diamond(p.x, p.y, TW, TH, mix(dark, lit, L), mix('#141b2a', '#456178', Math.max(L, K * 0.4)), 1);
-        if (L > 0.05 || K > 0.5) diamond(p.x, p.y, TW - 18, TH - 9, null, mix('#1a2336', '#6f95a8', L * 0.25), 1);
-      }
-    }
-    // Emergency glow around the reactor while the station is dark
-    if (!isRestored(state, 'reactor')) {
-      const rp = project(9, 9);
-      const pulse = 0.5 + 0.5 * Math.sin(t * 0.003);
-      const g = ctx.createRadialGradient(rp.x, rp.y, 10, rp.x, rp.y, 150);
-      g.addColorStop(0, `rgba(255,90,80,${0.16 + pulse * 0.1})`); g.addColorStop(1, 'rgba(255,90,80,0)');
-      ctx.fillStyle = g; ctx.fillRect(rp.x - 160, rp.y - 160, 320, 320);
-    }
-  }
-
-  function isFloorish(x, y) { const t = tileAt(x, y); return t === FLOOR || t === DOOR; }
-
-  function drawWall(x, y, playerRoom) {
-    const p = project(x, y);
-    const ahead = isFloorish(x + 1, y) || isFloorish(x, y + 1);
-    const h = ahead ? WALL_H : SHORT_WALL_H;
-    const behindRoom = roomAt(x - 1, y) || roomAt(x, y - 1);
-    const fade = ahead && behindRoom && behindRoom === playerRoom;
-    const L = tileLight(x, y), K = tileKnown(x, y);
-    ctx.globalAlpha = fade ? 0.28 : 1;
-    const top = mix(mix('#141a28', '#2a3550', K), '#5f7a93', L);
-    box(p.x, p.y + TH / 2 - TH / 2, TW, h, top, mix(mix('#0b0f19', '#182236', K), '#2b3d55', L), mix(mix('#090c15', '#131b2d', K), '#22324a', L), mix('#0b1020', '#3e5670', L));
-    if (L > 0.1 && ahead) {
-      // Light strip along the wall top
-      ctx.globalAlpha = (fade ? 0.28 : 1) * L;
-      diamond(p.x, p.y - h, TW * 0.5, TH * 0.5, null, '#7ff3dc55', 1);
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  const LOCK_COLORS = {
-    power: ['#3a5784', '#2a3e60', '#7fb4ff'],
-    flag: ['#3a5784', '#2a3e60', '#7fb4ff'],
-    repair: ['#8a6431', '#5e4423', '#ffc46b'],
-    future: ['#6b2c3c', '#4a1e2a', '#ff7a8a'],
+  // ---------- hull art kit ----------
+  // Every mark lives inside its existing tile. No map or collision changes.
+  const DECK_STYLES = {
+    core:     { steel:'#3d4d58', trim:'#bd814b', label:'REACTOR', code:'01' },
+    cargo:    { steel:'#48524f', trim:'#c2a367', label:'CARGO',   code:'02' },
+    workshop: { steel:'#46535f', trim:'#cb925d', label:'WORKSHOP',code:'03' },
+    solar:    { steel:'#405e65', trim:'#75b4af', label:'SOLAR',   code:'04' },
+    comms:    { steel:'#43566b', trim:'#7dabc8', label:'COMMS',   code:'05' },
+    drones:   { steel:'#40565d', trim:'#83c2ab', label:'DRONES',  code:'06' },
+    hangar:   { steel:'#4c535c', trim:'#d5ab6b', label:'LAUNCH',  code:'07' },
   };
-  function drawDoor(state, door, t, dt, playerRoom) {
-    const p = project(door.x, door.y);
-    const open = isDoorOpen(state, door);
-    const a = doorAnim[door.id] ?? (open ? 1 : 0);
-    doorAnim[door.id] = open ? Math.min(1, a + dt * 1.6) : 0;
-    const k = doorAnim[door.id];
-    const L = tileLight(door.x, door.y);
-    const alongX = isFloorish(door.x - 1, door.y);
-    const behindRoom = roomAt(door.x - 1, door.y) || roomAt(door.x, door.y - 1);
-    const fade = behindRoom && behindRoom === playerRoom;
-    ctx.globalAlpha = fade ? 0.35 : 1;
-    // Posts
-    const off = alongX ? [[0, -0.5], [0, 0.5]] : [[-0.5, 0], [0.5, 0]];
-    const posts = off.map(([dx, dy]) => project(door.x + dx, door.y + dy));
-    const postColor = mix('#1f2a40', '#6c8aa6', L);
-    if (k < 1) {
-      const h = WALL_H * (1 - k);
-      const [top, side, accent] = LOCK_COLORS[door.lock.type] || LOCK_COLORS.power;
-      box(p.x, p.y, TW * 0.92, h, top, side, mix(side, '#000000', 0.3), '#00000055');
-      if (k === 0) {
-        // Lock light
-        const pulse = 0.5 + 0.5 * Math.sin(t * 0.004 + door.x);
-        glow(accent, 10 + pulse * 8, () => ellipse(p.x, p.y - h - 1, 4, 2.2, accent));
+  const defaultDeck={ steel:'#40515e', trim:'#bda16b', label:'ACCESS', code:'00' };
+  const hashTile=(x,y)=>(((x+31)*73856093)^((y+17)*19349663))>>>0;
+  const nearbyRoom=(x,y)=>roomAt(x,y)||roomAt(x+1,y)||roomAt(x,y+1)||roomAt(x-1,y)||roomAt(x,y-1);
+  const detailColor=(a,b,amount)=>mix(a,b,amount);
+  // Local tile coordinates: u/v follow the two isometric grid axes.
+  function deckPoint(p,u,v,z=0){return [p.x+(u-v)*TW/2,p.y+(u+v)*TH/2-z];}
+  function deckRect(p,u0,v0,u1,v1,fill,stroke,lw=1,z=0){
+    poly([deckPoint(p,u0,v0,z),deckPoint(p,u1,v0,z),deckPoint(p,u1,v1,z),deckPoint(p,u0,v1,z)],fill,stroke,lw);
+  }
+  function deckLine(p,u0,v0,u1,v1,color,w=1,z=0){
+    const a=deckPoint(p,u0,v0,z),b=deckPoint(p,u1,v1,z);
+    line(a[0],a[1],b[0],b[1],color,w);
+  }
+  function deckBolt(p,u,v,color){
+    const a=deckPoint(p,u,v);ellipse(a[0],a[1],1.25,.75,'#101b25',color,.65);
+  }
+  function deckStripe(p,u0,v0,u1,v1,color){
+    deckRect(p,u0,v0,u1,v1,'#17242d');
+    const alongU=(u1-u0)>(v1-v0);
+    for(let i=0;i<5;i++){
+      const f=i/5,step=.105;
+      if(alongU){
+        const a=u0+(u1-u0)*f,b=Math.min(u1,a+(u1-u0)*step);
+        deckRect(p,a,v0,b,v1,color);
+      }else{
+        const a=v0+(v1-v0)*f,b=Math.min(v1,a+(v1-v0)*step);
+        deckRect(p,u0,a,u1,b,color);
       }
     }
-    for (const pp of posts) {
-      poly([[pp.x - 3, pp.y], [pp.x + 3, pp.y], [pp.x + 3, pp.y - WALL_H - 4], [pp.x - 3, pp.y - WALL_H - 4]], postColor, '#0008');
+  }
+  function artVisible(p,pad=100){
+    const s=worldToScreen(p.x,p.y),m=pad*zoom;
+    return s.x>=-m&&s.x<=cw+m&&s.y>=-m&&s.y<=ch+m;
+  }
+  function drawFloor(state,t){
+    for(let sum=0;sum<MAP_W+MAP_H;sum++){
+      for(let y=0;y<MAP_H;y++){
+        const x=sum-y;
+        if(x<0||x>=MAP_W)continue;
+        const type=tileAt(x,y);
+        if(type!==FLOOR&&type!==DOOR)continue;
+        const p=project(x,y);
+        if(!artVisible(p,80))continue;
+        const L=tileLight(x,y),K=tileKnown(x,y),r=roomAt(x,y);
+        const style=DECK_STYLES[r]||defaultDeck,h=hashTile(x,y);
+        // Even a dark accessible room has readable, muted materials.
+        const exposure=Math.min(1,.22+K*.25+L*.53);
+        const base=detailColor('#101925',style.steel,exposure);
+        const face=detailColor(base,'#8798a0',(h%5)*.012);
+        const edge=detailColor('#0b131d','#687f89',exposure*.68);
+        const seam=detailColor('#111923','#263741',exposure);
+        const hi=detailColor('#23303b','#93a8aa',exposure*.55);
+        const trim=detailColor('#413530',style.trim,exposure*.82);
+        // The visible station edge has a solid deck slab beneath the tiles.
+        if(tileAt(x+1,y)===0||tileAt(x,y+1)===0){
+          const a=deckPoint(p,.5,-.5),b=deckPoint(p,.5,.5),c=deckPoint(p,-.5,.5);
+          if(tileAt(x+1,y)===0)poly([a,b,[b[0],b[1]+8],[a[0],a[1]+8]],'#23313f','#121a26');
+          if(tileAt(x,y+1)===0)poly([b,c,[c[0],c[1]+8],[b[0],b[1]+8]],'#1a2632','#121a26');
+        }
+        diamond(p.x,p.y,TW,TH,seam,'#0e1822',.8);
+        deckRect(p,-.465,-.465,.465,.465,face,edge,.8);
+        deckLine(p,-.44,-.44,.44,-.44,hi,.8);
+        deckLine(p,-.44,-.44,-.44,.44,hi,.8);
+        deckLine(p,.44,-.43,.44,.44,'#101a25',1);
+        deckLine(p,-.43,.44,.44,.44,'#101a25',1);
+        // Service grates are recessed, and every bolt is fixed in world space.
+        const grate=type===FLOOR && (r==='core'?(h%5===0):r==='cargo'||r==='workshop'?(h%7===0):h%13===0);
+        if(grate){
+          deckRect(p,-.35,-.32,.35,.32,'#101c25',hi,.85);
+          deckRect(p,-.30,-.27,.30,.27,'#172732');
+          for(let i=-3;i<=3;i++)deckLine(p,i*.085,-.25,i*.085,.25,edge,1.2);
+          deckLine(p,-.30,-.27,.30,-.27,hi,1);
+          deckLine(p,-.30,.27,.30,.27,'#0b1721',1);
+        }else if(type===FLOOR&&h%11===2){
+          // Removable access hatch, recessed handle and four fasteners.
+          deckRect(p,-.30,-.29,.30,.29,detailColor(face,'#0b1521',.22),seam,1.3);
+          deckLine(p,-.26,-.24,.26,-.24,hi);
+          deckLine(p,-.12,-.04,.12,-.04,'#0c1720',2.2);
+          deckLine(p,-.12,.02,.12,.02,hi,.8);
+          for(const u of [-.23,.23])for(const v of [-.21,.21])deckBolt(p,u,v,edge);
+        }else if(type===FLOOR){
+          // Panel segmentation; sparse scratches prevent uniform checkerboard.
+          if(h%3===0)deckLine(p,-.43,.04,.43,.04,seam,.75);
+          else if(h%3===1)deckLine(p,.03,-.43,.03,.43,seam,.75);
+          for(const u of [-.36,.36])for(const v of [-.36,.36])deckBolt(p,u,v,edge);
+          if(h%4===0){
+            deckLine(p,-.24,.14,-.05,.10,hi,.6);
+            deckLine(p,-.19,.22,.02,.17,'#16222d',.75);
+          }
+        }
+        // Room-specific industrial paint, flush with the walking surface.
+        const room=ROOMS.find(q=>q.id===r);
+        if(room){
+          if(r==='cargo'&&y===room.y+2)deckRect(p,-.46,.34,.46,.40,trim);
+          if(r==='workshop'&&x===room.x+1)deckRect(p,.30,-.46,.38,.46,trim);
+          if(r==='core'&&(x===room.x||x===room.x+room.w-1))
+            deckStripe(p,x===room.x?-.43:.29,-.44,x===room.x?-.29:.43,.44,trim);
+          if(r==='solar'||r==='comms'){
+            if(y===room.y||y===room.y+room.h-1)deckRect(p,-.44,y===room.y?-.42:.35,.44,y===room.y?-.35:.42,trim);
+          }
+          if(r==='drones'&&x%2===0)deckRect(p,-.30,.30,.30,.39,trim);
+          if(r==='hangar'&&y===room.y+room.h-1)deckStripe(p,-.45,.24,.45,.43,trim);
+          // Small stencil at a consistent corner of each room.
+          if(x===room.x&&y===room.y+room.h-1){
+            ctx.save();ctx.translate(p.x,p.y);ctx.transform(.88,.44,-.88,.44,0,0);
+            ctx.font='bold 8px monospace';ctx.textAlign='center';ctx.fillStyle=hi;
+            ctx.fillText(style.code,0,1);ctx.restore();
+          }
+        }
+        if(type===DOOR){
+          const crossX=isFloorish(x-1,y)&&isFloorish(x+1,y);
+          if(crossX){deckStripe(p,-.10,-.45,.10,.45,trim);deckLine(p,-.16,-.45,-.16,.45,hi);}
+          else{deckStripe(p,-.45,-.10,.45,.10,trim);deckLine(p,-.45,-.16,.45,-.16,hi);}
+        }
+      }
     }
-    line(posts[0].x, posts[0].y - WALL_H - 4, posts[1].x, posts[1].y - WALL_H - 4, postColor, 4);
-    if (open && L > 0.2) line(posts[0].x, posts[0].y - WALL_H - 4, posts[1].x, posts[1].y - WALL_H - 4, '#7ff3dc88', 1.5);
-    ctx.globalAlpha = 1;
+    // Preserve the existing emergency lighting, without washing out plate details.
+    if(!isRestored(state,'reactor')){
+      const rp=project(9,9),pulse=.5+.5*Math.sin(t*.003);
+      const g=ctx.createRadialGradient(rp.x,rp.y,10,rp.x,rp.y,150);
+      g.addColorStop(0,'rgba(255,90,80,'+(.13+pulse*.075)+')');g.addColorStop(1,'rgba(255,90,80,0)');
+      ctx.fillStyle=g;ctx.fillRect(rp.x-160,rp.y-160,320,320);
+    }
+  }
+
+  function isFloorish(x,y){const t=tileAt(x,y);return t===FLOOR||t===DOOR;}
+  // A vertical hull face is drawn as a plane; u is horizontal and z is
+  // height. This keeps ribs, vents and conduits correctly in perspective.
+  function hullPlane(a,b){
+    const at=(u,z)=>[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u-z];
+    return {
+      at,
+      rect(u0,z0,u1,z1,fill,stroke,lw=1){
+        poly([at(u0,z0),at(u1,z0),at(u1,z1),at(u0,z1)],fill,stroke,lw);
+      },
+      line(u0,z0,u1,z1,color,w=1){
+        const p=at(u0,z0),q=at(u1,z1);line(p[0],p[1],q[0],q[1],color,w);
+      },
+    };
+  }
+  function drawWall(x,y,playerRoom){
+    const p=project(x,y);
+    if(!artVisible(p,100))return;
+    const ahead=isFloorish(x+1,y)||isFloorish(x,y+1);
+    const h=ahead?WALL_H:SHORT_WALL_H;
+    const behindRoom=roomAt(x-1,y)||roomAt(x,y-1);
+    const fade=ahead&&behindRoom&&behindRoom===playerRoom;
+    const L=tileLight(x,y),K=tileKnown(x,y),style=DECK_STYLES[nearbyRoom(x,y)]||defaultDeck;
+    const exposure=Math.min(1,.23+K*.28+L*.49),hash=hashTile(x,y);
+    const top=mix('#172332','#7a929b',exposure*.85);
+    const panel=mix('#14212f','#526771',exposure);
+    const edge=mix('#25333d','#99acb3',exposure*.67);
+    const dark=mix('#0c1420','#293b48',exposure);
+    const trim=mix('#523d31',style.trim,exposure);
+    ctx.save();ctx.globalAlpha=fade?.28:1;
+    const left=deckPoint(p,-.5,.5),right=deckPoint(p,.5,-.5),front=deckPoint(p,.5,.5);
+    for(const [a,b,shade,side] of [[left,front,.06,0],[front,right,.17,1]]){
+      const plane=hullPlane(a,b);
+      const base=mix(panel,'#0b1521',shade);
+      plane.rect(0,0,1,h,base,'#101a25',1);
+      // Continuous skirting and an armoured upper rail.
+      plane.rect(0,0,1,Math.min(4,h),dark);
+      plane.line(0,Math.min(4,h),1,Math.min(4,h),edge,.75);
+      plane.rect(0,h-3,1,h,top,'#17232d',.7);
+      if(h>15){
+        plane.rect(.10,5,.90,h-5,mix(base,'#0b1721',.20),dark,.9);
+        plane.line(.12,h-6,.88,h-6,edge,.65);
+        // Vertical pressure-hull ribs and narrow highlight on their bevels.
+        for(const u of [.04,.47,.89]){
+          plane.rect(u,4,u+.065,h-3,base,edge,.65);
+          plane.line(u+.014,5,u+.014,h-4,edge,.65);
+        }
+        if((hash+side)%5===0){
+          // Louvered ventilation bank.
+          plane.rect(.20,8,.79,h-7,'#0a1620',edge,.85);
+          for(let z=10;z<h-8;z+=3)plane.line(.24,z,.75,z,mix(dark,edge,.47),1.15);
+        }else if((hash+side)%5===1){
+          // Exposed paired utility conduits, mounted against the hull.
+          for(const z of [9,13]){
+            plane.line(.08,z,.92,z,'#0b1722',3.1);
+            plane.line(.08,z+.55,.92,z+.55,z===9?trim:edge,1.35);
+          }
+          plane.rect(.19,7,.25,15,base,edge,.65);
+          plane.rect(.74,7,.80,15,base,edge,.65);
+        }else if((hash+side)%5===2){
+          // Recessed instrument panel and amber warning plate.
+          plane.rect(.27,9,.72,h-7,'#0d202c',edge,.8);
+          plane.line(.32,h-10,.66,h-10,L>.15?'#73d7c8':'#87544d',1.8);
+          plane.rect(.32,10,.46,13,trim);
+        }else{
+          // Broad metal panel with inset corners and fastener marks.
+          plane.rect(.18,8,.42,h-8,base,dark,.7);
+          plane.rect(.57,8,.82,h-8,base,dark,.7);
+          plane.line(.18,h-8,.42,h-8,edge,.6);
+          plane.line(.57,h-8,.82,h-8,edge,.6);
+        }
+        // Subtle emergency amber becomes cool teal when this room is powered.
+        if((hash+side)%3===0){
+          const lightColor=mix('#9a6244','#78e4d4',L);
+          plane.rect(.35,h-4,.66,h-1,dark);
+          plane.line(.39,h-2.5,.62,h-2.5,lightColor,1.4);
+        }
+      }
+    }
+    diamond(p.x,p.y-h,TW,TH,top,'#192631',1);
+    deckRect(p,-.41,-.41,.41,.41,mix(top,'#17212a',.27),edge,.7,h);
+    deckLine(p,-.39,-.39,.39,-.39,edge,1,h);
+    deckLine(p,-.39,-.39,-.39,.39,edge,1,h);
+    // Cutaway foreground walls retain the same low profile as before.
+    if(h===SHORT_WALL_H){
+      if(hash%3===0)deckRect(p,-.34,-.15,.34,.15,trim,null,1,h);
+    }else{
+      deckRect(p,-.25,-.075,.25,.075,dark,edge,.65,h);
+    }
+    ctx.restore();
+  }
+
+  function drawDoor(state,door,t,dt,playerRoom){
+    const p=project(door.x,door.y);
+    if(!artVisible(p,110))return;
+    const open=isDoorOpen(state,door),a=doorAnim[door.id]??(open?1:0);
+    // Slide the pressure leaves sideways into their track housings.
+    doorAnim[door.id]=open?Math.min(1,a+dt*1.8):Math.max(0,a-dt*2);
+    const k=doorAnim[door.id],L=tileLight(door.x,door.y);
+    const alongX=isFloorish(door.x-1,door.y);
+    const offsets=alongX?[[0,-.5],[0,.5]]:[[-.5,0],[.5,0]];
+    const posts=offsets.map(([dx,dy])=>{const q=project(door.x+dx,door.y+dy);return [q.x,q.y];});
+    // Orient the visible face left-to-right so details are never mirrored.
+    posts.sort((a,b)=>a[0]-b[0]);
+    const plane=hullPlane(posts[0],posts[1]);
+    const behindRoom=roomAt(door.x-1,door.y)||roomAt(door.x,door.y-1);
+    const fade=behindRoom&&behindRoom===playerRoom;
+    const steel=mix('#334451','#879ca6',.28+L*.65);
+    const edge=mix('#3e5665','#b3c6c9',L*.65);
+    const leaf=mix('#3c4d5a','#627784',L*.7);
+    const recess='#17252f',amber='#c39555';
+    const led=open?'#77e8c4':door.lock.type==='repair'?'#f5b75f':'#e68079';
+    const height=WALL_H+7;
+    ctx.save();
+    // Keep the actual opening clear; a nearby frame fades as before.
+    ctx.globalAlpha=fade?(open?.42:.65):1;
+    // Door sill, rails and recessed gasket.
+    plane.rect(0,0,1,3,recess,edge,.7);
+    plane.line(.10,2,.90,2,edge,.9);
+    if(k<1){
+      const slide=.5*(1-k);
+      for(const [u0,u1,side] of [[.13,.13+slide*.74,0],[.87-slide*.74,.87,1]]){
+        if(u1-u0<.003)continue;
+        plane.rect(u0,3,u1,height-6,leaf,'#0d1923',1);
+        const inset=Math.min(.035,(u1-u0)*.18);
+        plane.rect(u0+inset,7,u1-inset,height-10,mix(leaf,'#142331',.27),recess,.8);
+        plane.line(u0+inset,height-10,u1-inset,height-10,edge,.7);
+        plane.line(u0+inset,9,u1-inset,9,edge,.65);
+        if(u1-u0>.18){
+          const mid=(u0+u1)/2;
+          plane.rect(mid-.065,13,mid+.065,20,recess);
+          plane.line(mid-.036,16,mid+.036,16,amber,1.7);
+        }
+      }
+    }
+    // Thick jambs are articulated, with pistons, safety stripes and a
+    // physical header that remains visible even after the panels retract.
+    for(const [u0,u1] of [[-.025,.16],[.84,1.025]]){
+      plane.rect(u0,0,u1,height,steel,'#101b27',1.2);
+      plane.rect(u0+.025,4,u1-.025,height-5,recess,edge,.75);
+      plane.line((u0+u1)/2,6,(u0+u1)/2,height-7,edge,2.4);
+      plane.rect(u0,0,u1,5,steel,edge,.8);
+      for(let z=7;z<15;z+=4)plane.rect(u0+.018,z,u1-.018,z+2,amber);
+      plane.rect(u0,height-7,u1,height-3,steel,edge,.7);
+    }
+    plane.rect(-.035,height-6,1.035,height+1,steel,'#13202a',1.2);
+    plane.rect(.14,height-4,.86,height-.5,recess,edge,.6);
+    plane.line(.22,height-2.2,.78,height-2.2,led,1.4);
+    const ledP=plane.at(.5,height+2.7);
+    ellipse(ledP[0],ledP[1],4.5,2.6,'#1a2934',edge,.8);
+    ellipse(ledP[0],ledP[1],2.1,1.15,led);
+    if(open)plane.line(.21,2,.79,2,'#79d6c5',1);
+    ctx.restore();
   }
 
   // ---------- objects ----------

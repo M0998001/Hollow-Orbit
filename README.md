@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Visual pass 0.6.2: Industrial station
+
+The station has fabricated deck plates, recessed grates and service hatches, deterministic wear, seven room-specific paint schemes, reinforced hull ribs and utility conduits. Pressure doors have animated sliding leaves, recessed tracks, warning stripes and state-aware indicator lights. The existing low foreground cutaways, power-based room lighting, walkable grid and door interaction rules are preserved. No new dependencies or save data.
+
 ## Visual pass 0.6.1: Salvage Engineer
 
 The engineer wears a layered ivory and orange EVA suit, with a reflective teal visor, articulated boots and twin-tank backpack. The walk cycle follows distance travelled, with eased gait and facing transitions. Confirmed repairs and construction use a visible arc torch with nozzle sparks; salvage, crystal mining and locker opening use a swinging wrench. Collection, egg recovery and travel use a simple reach pose. Travel speed, work timers, saves, resources and progression are unchanged.
