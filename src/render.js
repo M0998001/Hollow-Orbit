@@ -890,29 +890,106 @@ export function createRenderer(canvas) {
     for(let i=0;i<3;i++)ellipse(-6+i*6,-23,1.6,1.4,i===0?c.light:c.accent,equipmentInk,.6);
     eqVent(-10,-12,16,7,on);statusLight(12,-10,on,t);ctx.restore();
   }
-  function drawSolarPanels(state,t){
+  // Exterior arrays derive their roots from the actual room hulls. Each
+  // array is drawn just after its mounting wall, not as a floating prop.
+  const solarWings = ['comms','solar'].map(id=>{
+    const room=ROOMS.find(r=>r.id===id);
+    return {wallX:room.x+room.w,y:room.y+Math.floor(room.h/2),id};
+  });
+  const solarDeployment = Object.create(null);
+  function drawSolarWing(state,t,wing,dt){
     const on=isRestored(state,'solar');
-    for(let y=7;y<=12;y++){
-      const p=project(20.6,y),q=project(22.4,y);
-      line(p.x,p.y,q.x,q.y,'#172633',5);line(p.x,p.y-1,q.x,q.y-1,'#728998',1.5);
+    const target=on?1:0, previous=solarDeployment[wing.id]??target;
+    const deployment=solarDeployment[wing.id]=previous+(target-previous)*Math.min(1,Math.max(0,dt)*2.4);
+    const root=wing.wallX+.5,y=wing.y;
+    const center=project(root+1.75,y);
+    if(!artVisible(center,180))return;
+    const p=(x,v,z=0)=>{const q=project(root+x,y+v);return [q.x,q.y-z];};
+    const face=(x0,v0,x1,v1,z,fill,stroke,lw=1)=>
+      poly([p(x0,v0,z),p(x1,v0,z),p(x1,v1,z),p(x0,v1,z)],fill,stroke,lw);
+    const beam=(a,b,fill,w=1)=>line(a[0],a[1],b[0],b[1],fill,w);
+    const steel='#536d7a',edge='#a8bac0',ink='#142331',amber='#d19a59';
+    // A steel saddle overlaps the hull cap and the outboard wall face.
+    face(-.23,-.37,.20,.37,7,'#657c88',ink,1);
+    poly([p(.20,-.37,7),p(.20,.37,7),p(.20,.37,0),p(.20,-.37,0)],'#3d515f',ink,1);
+    beam(p(-.21,-.35,7.4),p(.17,-.35,7.4),edge,.9);
+    for(const v of [-.26,.26]){
+      const q=p(.10,v,7.6);ellipse(q[0],q[1],1.6,1.05,'#273b48',edge,.7);
+      const r=p(.21,v,3);ellipse(r[0],r[1],1.5,1.6,'#202f3b',edge,.65);
     }
-    for(let i=0;i<6;i++){
-      const c=project(21.5,7+i);if(!artVisible(c,100))continue;
-      if(on){
-        const shimmer=.5+.5*Math.sin(t*.0014+i),p={x:c.x,y:c.y-10};
-        deckRect(p,-.70,-.35,.70,.35,'#344956','#a5b6bd',1.2);
-        for(let u=0;u<4;u++)for(let v=0;v<3;v++){
-          const x=-.65+u*.325,y=-.30+v*.20;
-          deckRect(p,x,y,x+.29,y+.17,mix('#183a68','#386c9a',shimmer*.65),'#162a49',.55);
-        }
-        deckLine(p,0,-.34,0,.34,'#b2c7ce',1.2);
-      }else{
-        poly([[c.x-9,c.y-4],[c.x+9,c.y-4],[c.x+9,c.y-24],[c.x-9,c.y-24]],'#263b4e','#718794');
-        for(let j=0;j<3;j++)line(c.x-7,c.y-21+j*6,c.x+7,c.y-21+j*6,'#435d70',1.3);
-        line(c.x-6,c.y-24,c.x+6,c.y-24,'#ad8158',2);
+    // Cantilever box truss: upper/lower rails, triangulated braces and
+    // visible power cable. Runs continuously from the saddle to the hinge.
+    const start=.13,end=1.21;
+    for(const v of [-.15,.15]){
+      beam(p(start,v,2),p(end,v,5),ink,4);
+      beam(p(start,v,2),p(end,v,5),steel,2);
+      beam(p(start,v,7),p(end,v,11),ink,4);
+      beam(p(start,v,7),p(end,v,11),edge,1.8);
+      for(let i=0;i<3;i++){
+        const a=start+(end-start)*i/3,b=start+(end-start)*(i+1)/3;
+        const lo=x=>2+3*(x-start)/(end-start),hi=x=>7+4*(x-start)/(end-start);
+        beam(p(a,v,lo(a)),p(b,v,hi(b)),steel,2);
+        beam(p(a,v,hi(a)),p(a,v,lo(a)),edge,1.1);
       }
     }
+    beam(p(start,-.16,7),p(start,.16,7),edge,2);
+    beam(p(end,-.16,11),p(end,.16,11),edge,2);
+    beam(p(.14,.04,5),p(.63,.04,7),ink,3.4);
+    beam(p(.63,.04,7),p(end,.04,9),ink,3.4);
+    beam(p(.14,.04,5),p(.63,.04,7),amber,1.6);
+    beam(p(.63,.04,7),p(end,.04,9),amber,1.6);
+    // Rotary collar and load-bearing crossbar. The leaves are hinged to
+    // the central spine, so even folded/damaged arrays stay attached.
+    const hinge=p(1.26,0,9);
+    ellipse(hinge[0],hinge[1],8,5,'#263c4b',ink,1.3);
+    ellipse(hinge[0],hinge[1]-1.5,6.5,3.5,'#91a5ad',ink,.9);
+    ellipse(hinge[0],hinge[1]-1.5,2.7,1.7,on?'#8cf1db':'#ca8961',ink,.7);
+    face(1.20,-.13,3.18,.13,10,'#748c98',ink,1.1);
+    beam(p(1.24,-.08,11),p(3.13,-.08,11),edge,1);
+    // Deployed rectangular photovoltaic leaves, or partly folded panels
+    // with the SAME physical root. Local plane is raised as it folds.
+    const extent=.96+.69*smooth01(deployment);
+    const rise=13*(1-smooth01(deployment));
+    const panelPoint=(x,v,z=0)=>p(x,v,10+rise*Math.max(0,Math.abs(v)-.13)/extent+z);
+    const panel=(x0,v0,x1,v1,fill,stroke,lw=.7,z=0)=>poly(
+      [panelPoint(x0,v0,z),panelPoint(x1,v0,z),panelPoint(x1,v1,z),panelPoint(x0,v1,z)],fill,stroke,lw);
+    for(const dir of [-1,1]){
+      for(let segment=0;segment<2;segment++){
+        const x0=1.27+segment*.95,x1=x0+.91;
+        const v0=dir*.15,v1=dir*(extent+.15);
+        const lo=Math.min(v0,v1),hi=Math.max(v0,v1);
+        // Thick perimeter extrusion and individual replaceable modules.
+        poly([panelPoint(x1,lo),panelPoint(x1,hi),panelPoint(x1,hi,-3),panelPoint(x1,lo,-3)],'#233746',ink,.9);
+        panel(x0,lo,x1,hi,'#526e80',ink,1.1);
+        panel(x0+.055,lo+.055,x1-.055,hi-.055,'#152b43','#a3b5bc',.65,.35);
+        const nx=4,ny=5,dx=(x1-x0-.16)/nx,dy=(hi-lo-.16)/ny;
+        for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){
+          const xx=x0+.08+i*dx,vv=lo+.08+j*dy;
+          const damaged=!on&&segment===1&&i===3&&j===2&&dir===1;
+          const sweep=on?Math.max(0,1-Math.abs(i+j*.56-(t*.0015%10))*0.55):0;
+          const base=damaged?'#28313e':on?mix('#1c355b','#5288b3',.10+sweep*.48):'#273c55';
+          panel(xx,vv,xx+dx-.018,vv+dy-.021,base,'#101e32',.45,.7);
+          if(!damaged)beam(panelPoint(xx+.025,vv+dy*.46,.9),panelPoint(xx+dx-.037,vv+dy*.46,.9),on?'#8baabb88':'#637d8e55',.45);
+          else{
+            beam(panelPoint(xx+.02,vv+.02,1),panelPoint(xx+dx*.6,vv+dy*.5,1),'#ad9485',.8);
+            beam(panelPoint(xx+dx*.6,vv+dy*.5,1),panelPoint(xx+dx*.4,vv+dy-.02,1),'#ad9485',.8);
+          }
+        }
+        beam(panelPoint(x0+.05,lo+.03,.9),panelPoint(x1-.05,lo+.03,.9),edge,.8);
+        beam(panelPoint(x0+.05,hi-.03,.9),panelPoint(x1-.05,hi-.03,.9),'#243b50',1);
+        for(const xx of [x0+.06,x1-.06]){
+          const q=panelPoint(xx,dir*.18,1);ellipse(q[0],q[1],1.6,1.1,amber,ink,.65);
+        }
+      }
+    }
+    // A service spine stays visible between the leaves and ends in a cap.
+    face(1.24,-.105,3.20,.105,12,'#8ea4af',ink,.8);
+    beam(p(1.31,0,12.8),p(3.12,0,12.8),amber,1.3);
+    const cap=p(3.18,0,12.7);
+    ellipse(cap[0],cap[1],3.8,2.4,'#344b5b',edge,.8);
+    ellipse(cap[0],cap[1],1.5,1.1,on?'#9bf3e0':'#bc785e');
   }
+
   function drawComms(state,m,t){
     const on=isRestored(state,m.id),p=project(m.x,m.y);if(!artVisible(p,110))return;
     ctx.save();ctx.translate(p.x,p.y);const c=eqBase(37,12,on);
@@ -1423,7 +1500,7 @@ export function createRenderer(canvas) {
       const mp = mitePos(state.swarm, mite);
       list.push({ d: mp.x + mp.y + 0.03, fn: () => drawMite(mp, mite, t, state.swarm) });
     }
-    list.push({ d: 27, fn: () => drawSolarPanels(state, t) });
+    for(const wing of solarWings)list.push({d:wing.wallX+wing.y+.03,fn:()=>drawSolarWing(state,t,wing,dt)});
     if (!isRestored(state, 'dock')) list.push({ d: 23.5, fn: () => drawDormantDrones(t) });
     if (state.flags.egg) list.push({ d: 21, fn: () => {
       const ep = project(EGG_SPOT.x, EGG_SPOT.y);

@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Visual pass 0.7.1: Hull-mounted solar wings
+
+Two solar wings are now physically attached to the outer hull of the Comms Deck and Solar Gallery. Bolted mounting saddles, triangulated support trusses, cable runs, rotary joints and central spines connect the segmented photovoltaic leaves to the station. Damaged arrays remain partly folded with cracked cells; restoring the existing solar console deploys both wings and adds a subtle cell sheen. The wings are decorative and do not alter the map, collision, energy costs or save format.
+
 ## Milestone 0.7: Lumen
 
 After three swarms, the egg starts cracking. **Feed it crystals** at its cradle in the Launch Bay (3 crystals, three times). It hatches into **Lumen**, a small luminous creature that stays by your side.

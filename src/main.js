@@ -6,7 +6,7 @@ import {
   interact, tick, syncDoors, applyOffline, workTime, targetPos, isInteractive,
   objectiveTarget, roomLit, currentObjective, describe,
 } from './systems.js';
-import { createRenderer } from './render.js?v=070';
+import { createRenderer } from './render.js?v=071';
 import { createWalkRig, advanceWalk } from './gait.js?v=066';
 import { createUI } from './ui.js?v=070';
 import { sfx, unlock, isMuted, setMuted } from './audio.js?v=070';
