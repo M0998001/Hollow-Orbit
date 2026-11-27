@@ -1,5 +1,5 @@
 // Canvas renderer: isometric station, lighting, effects and hit testing.
-import { MAP_W, MAP_H, ROOMS, DOORS, MACHINES, CRAFT_TIME, BREACH, EGG_SPOT, EGG_SHIELD } from './data.js';
+import { MAP_W, MAP_H, ROOMS, DOORS, MACHINES, CRAFT_TIME, DRONE_WORK, BREACH, EGG_SPOT, EGG_SHIELD } from './data.js';
 import { tileAt, roomAt, doorAt, isDoorOpen, liveDebris, FLOOR, WALL, DOOR, AST, AST_W, AST_H, astTileAt, machineActive } from './map.js';
 import { isRestored, roomLit, roomAccessible, powerCap, targetPos, hopperCap, mitePos } from './systems.js';
 
@@ -37,9 +37,7 @@ export function createRenderer(canvas) {
   let particles = [], floaters = [], rings = [], zaps = [];
   let eggFlash = 0;
   let shake = 0;
-  const stars = Array.from({ length: 160 }, (_, i) => ({
-    x: (i * 7919) % 2000, y: (i * 104729) % 2000, s: i % 9 === 0 ? 1.6 : i % 3 === 0 ? 1.1 : 0.7, p: (i * 13) % 7,
-  }));
+  const droneVisuals = new WeakMap(); // transient, never saved
 
   function resize(newInsets) {
     if (newInsets) insets = newInsets;
@@ -93,31 +91,142 @@ export function createRenderer(canvas) {
   }
 
   // ---------- background ----------
-  function drawBackground(t) {
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    const g = ctx.createLinearGradient(0, 0, cw, ch);
-    g.addColorStop(0, '#0f1a33'); g.addColorStop(0.6, '#070b19'); g.addColorStop(1, '#0d0c22');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
-    const px = cam.x * 0.08 * dpr, py = cam.y * 0.08 * dpr;
-    for (const s of stars) {
-      const x = ((s.x * dpr - px) % (2000 * dpr) + 2000 * dpr) % (2000 * dpr);
-      const y = ((s.y * dpr - py) % (2000 * dpr) + 2000 * dpr) % (2000 * dpr);
-      if (x > cw || y > ch) continue;
-      ctx.globalAlpha = 0.35 + 0.3 * Math.sin(t * 0.0012 + s.p);
-      ellipse(x, y, s.s * dpr, s.s * dpr, '#cfe3ff');
+  // Deep-space layers drift at different rates; keep distant art behind the map.
+  const spaceRandom=(i,salt)=>{const n=Math.sin(i*127.1+salt*311.7)*43758.5453;return n-Math.floor(n);};
+  const wrap=(v,max)=>((v%max)+max)%max;
+  function spaceGlow(x,y,r,inner,outer='#00000000'){
+    const g=ctx.createRadialGradient(x,y,0,x,y,r);
+    g.addColorStop(0,inner);g.addColorStop(1,outer);ctx.fillStyle=g;
+    ctx.fillRect(x-r,y-r,r*2,r*2);
+  }
+  function drawPlanet(x,y,r,t,ringed=true){
+    spaceGlow(x,y,r*1.45,ringed?'#537dac44':'#b18c8544');
+    if(ringed){
+      ctx.save();ctx.translate(x,y);ctx.rotate(-.30);
+      for(let k=0;k<6;k++)ellipse(0,0,r*(1.28+k*.078),r*(.26+k*.018),null,k%2?'#b0b7bf44':'#697d9d55',r*.025);
+      ctx.restore();
     }
-    ctx.globalAlpha = 1;
-    // A distant gas giant, slow parallax
-    const gx = cw * 0.82 - cam.x * 0.03 * dpr, gy = ch * 0.2 - cam.y * 0.03 * dpr, gr = Math.min(cw, ch) * 0.22;
-    const halo = ctx.createRadialGradient(gx, gy, gr * 0.8, gx, gy, gr * 1.8);
-    halo.addColorStop(0, '#3d5f9455'); halo.addColorStop(1, '#0000');
-    ctx.fillStyle = halo; ctx.fillRect(gx - gr * 2, gy - gr * 2, gr * 4, gr * 4);
-    const body = ctx.createLinearGradient(gx - gr, gy - gr, gx + gr, gy + gr);
-    body.addColorStop(0, '#2d4a78'); body.addColorStop(1, '#141f3d');
-    ellipse(gx, gy, gr, gr, body);
-    ctx.save(); ctx.beginPath(); ctx.ellipse(gx, gy, gr, gr, 0, 0, Math.PI * 2); ctx.clip();
-    for (let i = -3; i < 4; i++) line(gx - gr, gy + i * gr * 0.22, gx + gr, gy + i * gr * 0.22 + gr * 0.25, '#5b7fb022', gr * 0.09);
+    const body=ctx.createLinearGradient(x-r*.72,y-r*.85,x+r*.85,y+r*.76);
+    body.addColorStop(0,ringed?'#b3c6ce':'#d2ae92');body.addColorStop(.35,ringed?'#6d97b2':'#9b827f');
+    body.addColorStop(.7,ringed?'#34496e':'#52465d');body.addColorStop(1,'#141a30');
+    ellipse(x,y,r,r,body);
+    ctx.save();ctx.beginPath();ctx.ellipse(x,y,r,r,0,0,Math.PI*2);ctx.clip();
+    // Banded weather with slow independent drift and curved cloud strata.
+    for(let i=0;i<12;i++){
+      const yy=y-r*.94+i*r*.17,wave=Math.sin(t*.000065+i*1.4)*r*.12;
+      ctx.beginPath();ctx.moveTo(x-r,yy-wave);
+      ctx.bezierCurveTo(x-r*.35,yy+r*.15+wave,x+r*.4,yy-r*.08-wave,x+r,yy+r*.15);
+      ctx.strokeStyle=i%3===0?(ringed?'#d0ddd943':'#d6bda23d'):(ringed?'#354b7450':'#53445a50');
+      ctx.lineWidth=r*(i%3===0?.045:.085);ctx.stroke();
+    }
+    const shade=ctx.createRadialGradient(x-r*.35,y-r*.43,r*.12,x+r*.25,y+r*.25,r*1.2);
+    shade.addColorStop(0,'#ffffff00');shade.addColorStop(.53,'#101a3000');shade.addColorStop(1,'#070d22cf');
+    ctx.fillStyle=shade;ctx.fillRect(x-r,y-r,r*2,r*2);ctx.restore();
+    ellipse(x,y,r,r,null,ringed?'#a7c6db55':'#d1a89344',Math.max(1,r*.007));
+    if(ringed){
+      // Only the front arc of the ring overlays the planet.
+      ctx.save();ctx.translate(x,y);ctx.rotate(-.30);
+      for(let k=0;k<6;k++){
+        ctx.beginPath();ctx.ellipse(0,0,r*(1.28+k*.078),r*(.26+k*.018),0,0,Math.PI);
+        ctx.strokeStyle=k%2?'#aebbc078':'#7589a26e';ctx.lineWidth=r*.023;ctx.stroke();
+      }ctx.restore();
+    }
+  }
+  function drawBackground(t,scene='station',travelSpeed=0){
+    ctx.setTransform(1,0,0,1,0,0);
+    const asteroid=scene==='asteroid',m=Math.min(cw,ch);
+    const g=ctx.createLinearGradient(0,0,cw,ch);
+    g.addColorStop(0,asteroid?'#161328':'#0d1b32');g.addColorStop(.56,'#060b18');g.addColorStop(1,asteroid?'#21162e':'#11172d');
+    ctx.fillStyle=g;ctx.fillRect(0,0,cw,ch);
+    // Soft nebula clouds: a few large gradients, not per-pixel noise.
+    for(let i=0;i<8;i++){
+      const x=cw*(.10+i*.125)+Math.sin(t*.00005+i)*m*.045-cam.x*dpr*.025;
+      const y=ch*(.18+i*.074)+Math.sin(i*1.8)*m*.17-cam.y*dpr*.023;
+      spaceGlow(x,y,m*(.25+spaceRandom(i,4)*.19),asteroid?(i%2?'#67478529':'#b06e8e23'):(i%2?'#315f8b29':'#426f9225'));
+    }
+    for(let i=0;i<190;i++){
+      const layer=i%3,drift=travelSpeed*t*(.018+layer*.010),factor=.025+layer*.045;
+      const x=wrap(spaceRandom(i,2)*cw-cam.x*dpr*factor+ t*.0008*(layer+1)*dpr+drift,cw);
+      const y=wrap(spaceRandom(i,3)*ch-cam.y*dpr*factor+t*.0003*(layer+1)*dpr,ch);
+      const r=(.46+layer*.38)*dpr,twinkle=.58+.22*Math.sin(t*.0012+i*2.3);
+      ctx.globalAlpha=(.27+layer*.26)*twinkle;
+      if(travelSpeed>0&&layer===2)line(x-20*dpr*travelSpeed,y,x,y,'#b3d4ec',r);
+      else ellipse(x,y,r,r,i%9===0?'#ffe2b9':i%5===0?'#b7cfff':'#e1edf7');
+      if(i%29===0&&layer>0){
+        ctx.globalAlpha*=.65;line(x-r*3,y,x+r*3,y,'#c8e7ff',.55*dpr);line(x,y-r*3,x,y+r*3,'#c8e7ff',.55*dpr);
+      }
+    }
+    ctx.globalAlpha=1;
+    const gx=cw*(asteroid?.19:.80)-cam.x*dpr*.035,gy=ch*(asteroid?.16:.23)-cam.y*dpr*.029;
+    drawPlanet(gx,gy,m*(asteroid?.115:.28),t,!asteroid);
+    if(asteroid){
+      // Far silhouettes never enter the playable map or take input.
+      for(let i=0;i<7;i++){
+        const x=wrap(spaceRandom(i,7)*cw+t*.0014*dpr-cam.x*dpr*.055,cw),y=ch*(.07+spaceRandom(i,8)*.78);
+        const r=m*(.009+spaceRandom(i,9)*.020);
+        poly([[x-r,y],[x-r*.55,y-r*.66],[x+r*.4,y-r*.85],[x+r,y-r*.1],[x+r*.65,y+r*.53],[x-r*.27,y+r*.72]],'#2b2a3b','#464052',.7*dpr);
+        poly([[x-r*.55,y-r*.66],[x+r*.4,y-r*.85],[x+r*.4,y-r*.12],[x-r*.27,y+r*.72]],'#494053');
+      }
+    }else{
+      // A small orbiting moon and a subtle illuminated rim.
+      const a=t*.000018;
+      const x=gx+Math.cos(a)*m*.39,y=gy+Math.sin(a)*m*.15;
+      const r=m*.035;
+      const moon=ctx.createLinearGradient(x-r,y-r,x+r,y+r);moon.addColorStop(0,'#aeb8c2');moon.addColorStop(1,'#28364d');
+      ellipse(x,y,r,r,moon,'#8b9cb255',.8*dpr);
+      ellipse(x-r*.25,y+r*.18,r*.25,r*.18,'#52617288');
+    }
+  }
+
+  const smooth01=k=>{k=Math.max(0,Math.min(1,k));return k*k*(3-2*k);};
+  // Short screen-space journey. No game state is changed here.
+  function drawTravel(t,progress,destination){
+    const p=Math.max(0,Math.min(1,progress)),out=destination==='asteroid';
+    const scene=p<.5?(out?'station':'asteroid'):destination;
+    const speed=Math.sin(p*Math.PI);
+    drawBackground(t,scene,speed);
+    ctx.setTransform(1,0,0,1,0,0);
+    const m=Math.min(cw,ch),unit=m/390;
+    const x=cw*(.26+.48*smooth01(p)),y=ch*(.58-.15*Math.sin(p*Math.PI));
+    // Departure and arrival landmarks in the far field, fading during transit.
+    const approach=p<.5?1-smooth01(p/.45):smooth01((p-.55)/.45);
+    const station=scene==='station';
+    ctx.save();ctx.globalAlpha=.40+.52*approach;
+    ctx.translate(cw*(p<.5?.12:.86),ch*.57);ctx.scale(unit,unit);
+    if(station){
+      // Exterior station silhouette with modules, trusses and solar wings.
+      line(-54,0,54,0,'#344c61',8);line(0,-27,0,27,'#627c8c',5);
+      box(0,0,43,18,'#8496a1','#425769','#293f50','#152334');
+      box(-32,2,25,10,'#667b89','#35495c','#26394a','#172331');
+      box(32,2,25,10,'#667b89','#35495c','#26394a','#172331');
+      for(const d of [-1,1]){
+        poly([[d*35,-6],[d*61,-19],[d*83,-8],[d*57,5]],'#2a4f79','#738dac',.8);
+        for(let i=0;i<3;i++)line(d*(39+i*7),-7-i*3,d*(60+i*7),3-i*3,'#8ca8bf88',.7);
+      }
+      ellipse(0,-17,3,2,'#92ffe0');
+    }else{
+      poly([[-70,6],[-44,-23],[10,-34],[63,-10],[78,12],[31,32],[-30,27]],'#625468','#2b2536',1.5);
+      poly([[-44,-23],[10,-34],[63,-10],[5,1]],'#9c899b');
+      poly([[-70,6],[-44,-23],[5,1],[-30,27]],'#73677e');
+      poly([[5,1],[63,-10],[78,12],[31,32]],'#4b4159');
+      ellipse(19,-9,10,4,'#6c526c');
+    }
     ctx.restore();
+    // Shuttle banks gently with a visible exhaust plume.
+    ctx.save();ctx.translate(x,y);ctx.rotate(.42+speed*.55);ctx.scale(unit*1.20,unit*1.20);
+    for(const dx of [-20,20]){
+      const len=12+speed*29+Math.sin(t*.05+dx)*3;
+      glow('#69dfff',10,()=>{
+        poly([[dx-4,-10],[dx+4,-10],[dx+2,-7+len],[dx,-3+len],[dx-2,-7+len]],'#42badc77');
+        poly([[dx-2,-10],[dx+2,-10],[dx,-5+len*.65]],'#d3ffffbb');
+      });
+    }
+    drawCapsule(0,0,true,t,1,true);ctx.restore();
+    // Letterbox and safe text placement inside canvas (DOM provides Skip).
+    const bar=Math.max(ch*.085,16*dpr);
+    ctx.fillStyle='#060b16b8';ctx.fillRect(0,0,cw,bar);ctx.fillRect(0,ch-bar,cw,bar);
+    const fade=(1-smooth01(p/.12))+smooth01((p-.90)/.10)+.72*(1-smooth01(Math.abs(p-.5)/.075));
+    if(fade>0){ctx.fillStyle='rgba(5,9,17,'+Math.min(1,fade)*.85+')';ctx.fillRect(0,0,cw,ch);}
   }
 
   // ---------- station ----------
@@ -687,7 +796,7 @@ export function createRenderer(canvas) {
   }
 
   // One maintenance drone chassis, shared by dormant and active units.
-  function droneChassis(t,i,active,working,carry){
+  function droneChassis(t,i,active,working,carry,grip=0,extension=0){
     const ink=equipmentInk,ivory=active?'#dddccc':'#77848a',trim=active?'#e39a56':'#906949';
     const lamp=working?'#ffd17c':active?'#82f3d7':'#bb635f';
     // Twin ducted rotors, steel booms and the compact central chassis.
@@ -710,12 +819,13 @@ export function createRenderer(canvas) {
     ellipse(-7,2,1.2,1.1,ivory);ellipse(7,2,1.2,1.1,ivory);
     line(5,-9,7,-14,'#9fb4b8',1.2);ellipse(7,-14,1.4,1.3,lamp,ink,.6);
     // Gripper fingers carry a real little metal bundle, not a floating dot.
-    if(working||carry){
-      line(-4,6,-5,11,'#263b47',3);line(4,6,5,11,'#263b47',3);
-      line(-5,11,-2,12,'#a4b9bd',1.8);line(5,11,2,12,'#a4b9bd',1.8);
-      if(carry){
-        poly([[-5,10],[1,8],[7,12],[2,16],[-5,14]],'#b6a37e',ink,.8);
-        line(-4,11,3,14,'#667d85',1.3);line(-1,9,5,12,'#d7b17a',1);
+    if(working||carry||extension>0){
+      const len=5+extension*12,open=3+4*(1-grip);
+      for(const side of [-1,1]){
+        line(side*4,6,side*4,6+len,'#263b47',4);
+        line(side*4,8,side*4,5+len,'#a2b7be',2);
+        line(side*4,6+len,side*open,8+len,'#a4b9bd',2.2);
+        line(side*open,8+len,side*(open-2),11+len,'#d3ded8',1.7);
       }
     }
   }
@@ -750,9 +860,12 @@ export function createRenderer(canvas) {
     const progress=work?Math.min(1,work.t/work.dur):0;
     const activity=work?Math.min(1,progress*9,(1-progress)*10):0;
     const m=work&&MACHINES.find(m=>m.id===work.target.id);
-    const tool=!work?'none':work.target.type==='debris'||work.target.type==='node'||
+    const tool=!work?'none':work.target.type==='node'?'pickaxe':work.target.type==='debris'||
       (m?.kind==='locker'&&!isRestored(state,m.id))?'wrench':
       work.target.type==='door'||(m&&(!isRestored(state,m.id)||['pad','dock','fabricator','lab'].includes(m.kind)))?'torch':'hand';
+    const mining=tool==='pickaxe';
+    const strikePhase=mining?(Math.min(.999999,progress)*2)%1:0;
+    const windup=mining?(strikePhase<.48?smooth01(strikePhase/.48):1-smooth01((strikePhase-.48)/.19)):0;
     const step=Math.sin(phase)*gait;
     const bob=Math.abs(Math.cos(phase))*1.7*gait+Math.sin(t*.0023)*.45*(1-gait);
     const ink='#172332', ivory='#ece7d7', shadow='#a3b1b5', orange='#e58e42', dark='#314959';
@@ -775,7 +888,7 @@ export function createRenderer(canvas) {
     ellipse(0,3,16,6.6,'#02080fb0');
     ellipse(0,3,19,8,null,'#78d9d599',1.2);
     ctx.scale(1.19,1.19);ctx.translate(0,-bob);
-    ctx.rotate(work?dir*activity*.06:f*gait*.045);
+    ctx.rotate(mining?dir*(.05-.12*windup)*activity:work?dir*activity*.06:f*gait*.045);
     // Knees and individually lifted magnetic boots.
     const legs=[-1,1].map(side=>{
       const s=side*step,lift=Math.max(0,side*Math.cos(phase))*gait*3.2;
@@ -834,17 +947,29 @@ export function createRenderer(canvas) {
     // The near hand reaches toward the target. Wrench swings and torch flame
     // are tied to normalized work progress and stop on cancellation.
     const motion=work?Math.sin(progress*Math.PI*5)*activity:step;
-    const handX=dir*(work?11+6*activity:10)-fx*(work?0:step*4);
+    const handX=mining?dir*(13+5*(1-windup)):dir*(work?11+6*activity:10)-fx*(work?0:step*4);
     const aimY=aim?Math.sign(aim.y-p.y):1;
-    const handY=work?-20+aimY*3*activity+(tool==='wrench'?-5*motion:motion*1.7):-16-fy*step*3;
-    limb(dir*9,-30,dir*(work?12:11),-24,handX,handY,6,ivory);
+    const handY=mining?-17-20*windup+aimY*3*(1-windup):work?-20+aimY*3*activity+(tool==='wrench'?-5*motion:motion*1.7):-16-fy*step*3;
+    limb(dir*9,-30,dir*(work?12:11),mining?-25-windup*8:-24,handX,handY,6,ivory);
+    if(mining){
+      // Second glove grips the handle below the leading hand.
+      const gx=handX-dir*5,gy=handY+5;
+      limb(-dir*6,-28,dir*3,-18,gx,gy,5.3,shadow);ellipse(gx,gy,3,3,dark,ink,.9);
+    }
     rr(dir*9-3,-30,6,4.2,1.2,orange);
     ellipse(handX,handY,3.5,3.5,dark,ink,1.1);
     if(work&&tool!=='hand'){
       ctx.save();ctx.translate(handX,handY);
-      ctx.rotate(tool==='wrench'?(-.58+motion*.65)*dir:aimY*.2*dir);
+      ctx.rotate(mining?dir*(.46-1.92*windup):tool==='wrench'?(-.58+motion*.65)*dir:aimY*.2*dir);
       ctx.scale(dir,1);
-      if(tool==='wrench'){
+      if(mining){
+        // Long insulated shaft and curved steel pick head, distinct from wrench.
+        line(-9,0,24,0,ink,4.2);line(-9,0,24,0,'#b98753',2.6);
+        line(-8,0,2,0,'#354754',3.5);
+        poly([[20,-3],[25,-11],[30,-12],[28,-7],[26,-1],[29,8],[26,12],[23,5],[20,2]],'#c6d7df',ink,.9);
+        line(24,-9,27,-10,'#eef8f8',1.1);line(24,3,27,8,'#8297a4',.9);
+        rr(19,-3,5,6,1,'#df9656',ink,.8);
+      }else if(tool==='wrench'){
         line(0,0,11,0,ink,4.7);line(0,0,11,0,'#d6e3e7',2.8);
         poly([[9,-2],[11,-5],[15,-5],[15,-2],[12,-2],[12,2],[15,2],[15,5],[11,5],[9,2]],'#c4d6dd',ink,.8);
         ellipse(1,0,1.8,1.8,dark);
@@ -892,26 +1017,53 @@ export function createRenderer(canvas) {
   }
 
   /** Hovering salvage unit: visuals follow the existing work and cargo state. */
-  function drawDrone(d,t,i,state){
+  function droneCargo(x,y,scale,angle=0){
+    ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(scale,scale);
+    poly([[-7,1],[-3,-5],[4,-6],[8,-1],[4,5],[-5,5]],'#a5adb0',equipmentInk,.9);
+    poly([[-5,-2],[1,-7],[7,-3],[3,0]],'#c3a277',equipmentInk,.7);
+    line(-4,2,3,4,'#506b76',1.4);line(-1,-4,4,-2,'#d7b17a',1);
+    ctx.restore();
+  }
+  function drawDrone(d,t,i,state,dt){
     const p=project(d.x,d.y),working=d.work>0,carry=d.carry>0;
+    let v=droneVisuals.get(d);
+    if(!v){v={grip:0,extension:0,hover:31,lastCarry:false,lift:1,origin:null};droneVisuals.set(d,v);}
+    const k=working?Math.max(0,Math.min(1,d.work/DRONE_WORK)):0;
+    const target=working&&d.job?targetPos(d.job,state):null;
+    if(target)v.origin=project(target.x,target.y);
+    if(carry&&!v.lastCarry)v.lift=v.origin?0:1;
+    if(!carry&&!working){v.origin=null;v.lift=1;}
+    v.lastCarry=carry;
+    v.lift=Math.min(1,v.lift+dt*3.6);
+    const descent=working?smooth01(k/.3):0;
+    const desiredHover=31-12*descent;
+    v.hover+=(desiredHover-v.hover)*(1-Math.exp(-dt*12));
+    const desiredExtension=working?smooth01(k/.35):carry?(1-v.lift)*.7:0;
+    const desiredGrip=carry?1:working?smooth01((k-.53)/.32):0;
+    v.extension+=(desiredExtension-v.extension)*(1-Math.exp(-dt*18));
+    v.grip+=(desiredGrip-v.grip)*(1-Math.exp(-dt*18));
     if(!artVisible(p,90))return;
-    const hover=(working?25:31)+Math.sin(t*.004+i*2)*2.7;
+    const hover=v.hover+Math.sin(t*.004+i*2)*(working?.75:2.7);
     ellipse(p.x,p.y+2,16,6,'#02091388');
-    if(working&&d.job){
-      const target=targetPos(d.job,state);
-      if(target){
-        const q=project(target.x,target.y),endY=q.y-5;
-        ctx.save();ctx.globalAlpha=.22+.10*Math.sin(t*.025);
-        poly([[p.x-3,p.y-hover+8],[p.x+3,p.y-hover+8],[q.x+8,endY],[q.x-8,endY]],'#66dcea');
-        ctx.globalAlpha=.7;
-        line(p.x,p.y-hover+8,q.x,endY,'#b5faff',1.1);
-        const k=(t*.004)%1;
-        ellipse(q.x+(p.x-q.x)*k,endY+(p.y-hover+8-endY)*k,2,1.3,'#ffe0a6');
-        ctx.restore();
-      }
+    if(working&&target){
+      const q=project(target.x,target.y),endY=q.y-5,topY=p.y-hover+9;
+      ctx.save();ctx.globalAlpha=.12+.10*Math.sin(t*.025);
+      poly([[p.x-3,topY],[p.x+3,topY],[q.x+8,endY],[q.x-8,endY]],'#66dcea');
+      ctx.globalAlpha=.65;
+      ellipse(q.x,endY+3,8+2*Math.sin(k*Math.PI*4),3,null,'#b5faff',.9);
+      if(k>.55){const scan=(t*.006)%1;line(q.x-6,endY-5+scan*7,q.x+6,endY-5+scan*7,'#c1fff4',1);}
+      ctx.restore();
     }
     ctx.save();ctx.translate(p.x,p.y-hover);
-    droneChassis(t,i,true,working,carry);ctx.restore();
+    droneChassis(t,i,true,working,carry,v.grip,v.extension);ctx.restore();
+    if(carry){
+      // Only show lifted cargo after the rules award it. Interpolate from
+      // the last work position into the closed gripper, then carry it home.
+      const attach={x:p.x,y:p.y-hover+14+v.extension*12};
+      const from=v.origin||attach,e=smooth01(v.lift);
+      droneCargo(from.x+(attach.x-from.x)*e,from.y-4+(attach.y-from.y+4)*e,.80,Math.sin(t*.003+i)*.08);
+      if(v.lift>=1)v.origin=null;
+    }
   }
 
   function drawBeacon(pos, t) {
@@ -1048,7 +1200,7 @@ export function createRenderer(canvas) {
     cam.x += (goal.x - cam.x) * k; cam.y += (goal.y - cam.y) * k;
 
     updateEffects(dt);
-    drawBackground(t);
+    drawBackground(t,state.scene);
     if (state.scene === 'asteroid') { drawAsteroidScene(f, pp); return; }
 
     const a = anchor();
@@ -1068,7 +1220,7 @@ export function createRenderer(canvas) {
       else if (type === DOOR) { const door = doorAt(x, y); list.push({ d: x + y + 0.02, fn: () => drawDoor(state, door, t, dt, playerRoom) }); }
     }
     for (const d of liveDebris(state)) list.push({ d: d.x + d.y, fn: () => drawDebris(d, t) });
-    (state.drones || []).forEach((dr, i) => list.push({ d: dr.x + dr.y + 0.6, fn: () => drawDrone(dr, t, i, state) }));
+    (state.drones || []).forEach((dr, i) => list.push({ d: dr.x + dr.y + 0.6, fn: () => drawDrone(dr, t, i, state, dt) }));
     const drawers = { reactor: () => drawReactor(state, t), recycler: m => drawRecycler(state, m, t), fabricator: m => drawFabricator(state, m, t), locker: m => drawLocker(state, m, t), solar: m => drawSolarConsole(state, m, t), comms: m => drawComms(state, m, t), dock: m => drawDock(state, m, t), shuttle: m => drawShuttle(state, m, t), lab: m => drawLab(state, m, t), pad: m => drawPad(state, m, t) };
     for (const m of MACHINES) if (machineActive(state, m)) list.push({ d: m.x + m.y, fn: () => drawers[m.kind](m) });
     if (state.swarm) for (const mite of state.swarm.mites) {
@@ -1135,15 +1287,15 @@ export function createRenderer(canvas) {
     drawCapsule(p.x,p.y,on,t,1);
   }
   /** KX-class survey craft: same silhouette in the hangar and on asteroid KX-7. */
-  function drawCapsule(x,y,on,t,scale){
-    if(!artVisible({x,y},115))return;
+  function drawCapsule(x,y,on,t,scale,flight=false){
+    if(!flight&&!artVisible({x,y},115))return;
     ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
     const ink=equipmentInk,light=on?'#79efd9':'#dc7869';
     const hull=eqMetal(-25,-56,50,53,on?'#fff4dc':'#c1c3b8',on?'#dfdfcf':'#8c9b9b',on?'#8299a0':'#4d6571');
     const side=eqMetal(-27,-39,54,36,'#718997','#405c6b','#233847');
-    ellipse(0,5,30,11,'#020810b3');
+    if(!flight)ellipse(0,5,30,11,'#020810b3');
     // Landing gear, shock absorbers and magnetic feet.
-    for(const [lx,ly,attachX] of [[-24,2,-15],[24,2,15],[0,9,0]]){
+    if(!flight)for(const [lx,ly,attachX] of [[-24,2,-15],[24,2,15],[0,9,0]]){
       line(attachX,-14,lx*.86,ly-4,ink,5);line(attachX,-14,lx*.86,ly-4,'#a8babd',2.6);
       line(lx*.86,ly-4,lx,ly,'#7d949e',2.5);ellipse(lx,ly,5.7,2.3,'#283d49','#92a3a8',.8);
     }
@@ -1533,5 +1685,5 @@ export function createRenderer(canvas) {
     return { x: r.left + s.x / dpr, y: r.top + s.y / dpr };
   }
 
-  return { resize, draw, pick, toClient, snap: () => { cam.ready = false; }, fx: { burst, floater, ring, spark, addShake, zap, hitEgg } };
+  return { resize, draw, drawTravel, pick, toClient, snap: () => { cam.ready = false; }, fx: { burst, floater, ring, spark, addShake, zap, hitEgg } };
 }

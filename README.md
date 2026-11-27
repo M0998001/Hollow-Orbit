@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Visual pass 0.6.5: Mining, flight and animated space
+
+Crystal mining uses a dedicated pickaxe with two overhead downstrokes, violet mineral sparks and impact feedback. The station overlooks a banded ringed planet and moving moon; KX-7 has a violet nebula, distant planet and drifting asteroid silhouettes. Both backgrounds feature twinkling parallax star layers and slowly moving cloud bands. Outbound and return shuttle flights are short, skippable 2.4-second screen-space cinematics with the same KX-07 craft, engine trails, exterior station and asteroid silhouettes. Scene changes are saved before the film, and the simulation is paused until control resumes, including oxygen and swarm timers. Drones descend, extend mechanical grippers, close them during work, lift scrap after the existing collection award and carry it home. No resource, collision, movement or save schema changes.
+
 ## Visual pass 0.6.4: Drones, alien life and asteroid KX-7
 
 Maintenance drones share an ivory-and-orange chassis with ducted rotors, grippers, visible cargo and a work beam aimed at the assigned salvage target. Mites have animated jointed legs, segmented violet armor, red sensory eyes and a route-aligned body. The hull breach has torn decking and organic residue. The egg has a pearlescent, veined membrane with a pulsing core, an ancient stone pedestal on KX-7 and a station cradle with a scan-arc shield. Crystal deposits have asymmetric faceted shards and visible mined remnants. The expedition surface uses continuous-toned rock, impact craters, mineral seams, layered cliff faces, faceted boulders and a landing-zone treatment. All decorative details retain the existing grid, collision, oxygen, resource, drone, shield and swarm rules. No new dependencies or save data.

@@ -6,7 +6,7 @@ import {
   interact, tick, syncDoors, applyOffline, workTime, targetPos, isInteractive,
   objectiveTarget, roomLit, currentObjective, describe,
 } from './systems.js';
-import { createRenderer } from './render.js?v=064';
+import { createRenderer } from './render.js?v=065';
 import { createUI } from './ui.js';
 import { sfx, unlock, isMuted, setMuted } from './audio.js';
 
@@ -22,6 +22,12 @@ let selection = null;
 let lastRoom = null;
 let lastBeacon = null, deselectTimer = 0, lastScene = state.scene;
 let dirty = false, saveClock = 0, lastT = 0, workFx = 0, completeTimer = null;
+let travel = null;
+const TRAVEL_SECONDS = 2.4;
+const travelOverlay = document.getElementById('travelOverlay');
+const travelTitle = document.getElementById('travelTitle');
+const travelSub = document.getElementById('travelSub');
+const travelSkip = document.getElementById('travelSkip');
 
 function makeEngineer(tile) {
   return { x: tile.x, y: tile.y, tile: { ...tile }, path: [], pending: null, work: null, facing: 1, back: false, turn: 1, stride: 0, gait: 0, backBlend: 0 };
@@ -29,7 +35,7 @@ function makeEngineer(tile) {
 
 const renderer = createRenderer(canvas);
 const ui = createUI({
-  onAction: () => { if (selection && !busyWith(selection)) useTarget(selection); },
+  onAction: () => { if (!travel && selection && !busyWith(selection)) useTarget(selection); },
   onDeselect: () => { cancelAction(); selection = null; },
   onToggleSound: () => { setMuted(!isMuted()); ui.setSound(!isMuted()); },
   onRestart: restart,
@@ -45,7 +51,9 @@ function restart() {
   state = newState();
   state.introSeen = true;
   Object.assign(eng, makeEngineer(state.player));
-  selection = null; lastRoom = null;
+  selection = null; lastRoom = null; lastScene = state.scene;
+  travel = null; travelOverlay.hidden = true; document.body.classList.remove('in-transit');
+  renderer.snap();
   ui.resetCache();
   persist();
   ui.toast('Station reset. Emergency power only.');
@@ -91,7 +99,7 @@ function cancelAction() {
 
 /** Confirmed action (card button or Enter): walk over and do it. */
 function useTarget(target) {
-  if (!isInteractive(state, target)) return;
+  if (travel || !isInteractive(state, target)) return;
   selection = target;
   const time = workTime(state, target);
   if (time === 0) {
@@ -127,15 +135,40 @@ function startWork(target) {
   workFx = 0; // reset feedback cadence for each confirmed action
 }
 
-/** Launch or return: move the engineer to the new map and reframe the camera. Must run before persist(). */
+/** Launch or return: commit the new scene first, then present a transient film. */
 function syncScene() {
   if (state.scene === lastScene) return;
   lastScene = state.scene;
   Object.assign(eng, makeEngineer(state.player));
   selection = null; lastRoom = null;
   renderer.snap();
+  persist(); // even emergency recall is saved at the destination before the film
+  travel = { destination: state.scene, elapsed: 0 };
+  travelTitle.textContent = state.scene === 'asteroid' ? 'Asteroid KX-7' : 'Hollow Orbit';
+  travelSub.textContent = state.scene === 'asteroid' ? 'Outbound · survey flight' : 'Inbound · returning to Launch Bay';
+  travelOverlay.hidden = false;
+  document.body.classList.add('in-transit');
+  ui.update(state, null);
+}
+function finishTravel() {
+  if (!travel) return;
+  travel = null;
+  travelOverlay.hidden = true;
+  document.body.classList.remove('in-transit');
+  renderer.snap();
   if (state.scene === 'asteroid') ui.banner('Asteroid KX-7', `Oxygen ${Math.round(state.expedition.o2)} seconds`);
   else ui.banner('Hollow Orbit', 'Launch Bay');
+  ui.update(state, null);
+  canvas.focus({ preventScroll: true });
+}
+travelSkip.addEventListener('click', finishTravel);
+function renderTravelFrame(t, dt) {
+  if (!travel) return false;
+  travel.elapsed = Math.min(TRAVEL_SECONDS, travel.elapsed + dt);
+  renderer.drawTravel(t, travel.elapsed / TRAVEL_SECONDS, travel.destination);
+  if (travel.elapsed >= TRAVEL_SECONDS) finishTravel();
+  requestAnimationFrame(frame);
+  return true;
 }
 
 function resolve(target) {
@@ -195,13 +228,26 @@ function updateMovement(dt) {
 
 function updateWork(dt) {
   if (!eng.work) return;
+  const before = eng.work.t / eng.work.dur;
   eng.work.t += dt;
-  workFx -= dt;
-  if (workFx <= 0) {
-    workFx = 0.09;
-    const p = targetPos(eng.work.target, state);
-    renderer.fx.burst(p, eng.work.target.type === 'debris' ? '#ffd58a' : '#9ff7ff', 2);
-    sfx.work();
+  if (eng.work.target.type === 'node') {
+    // Match the two pickaxe downstrokes in render.js, not a continuous torch spray.
+    const progress = eng.work.t / eng.work.dur;
+    for (const strike of [.335, .835]) {
+      if (before < strike && progress >= strike) {
+        const p = targetPos(eng.work.target, state);
+        if (p) { renderer.fx.burst(p, '#d7b8ff', 7); renderer.fx.burst(p, '#f1e1ff', 3); renderer.fx.addShake(1.5); }
+        sfx.work();
+      }
+    }
+  } else {
+    workFx -= dt;
+    if (workFx <= 0) {
+      workFx = 0.09;
+      const p = targetPos(eng.work.target, state);
+      if (p) renderer.fx.burst(p, eng.work.target.type === 'debris' ? '#ffd58a' : '#9ff7ff', 2);
+      sfx.work();
+    }
   }
   if (eng.work.t >= eng.work.dur) resolve(eng.work.target);
 }
@@ -246,7 +292,7 @@ function handleEvents(events) {
       case 'eggHit': renderer.fx.hitEgg(); renderer.fx.burst(e.at, '#ff6b88', 8); sfx.error(); break;
       case 'swarm': renderer.fx.ring(e.at, '#b080ff'); renderer.fx.addShake(6); sfx.alarm(); break;
       case 'drift': renderer.fx.ring(e.at, '#ffd58a'); renderer.fx.burst(e.at, '#ffd58a', 8); break;
-      case 'droneGrab': renderer.fx.burst(e.at, '#ffd58a', 6); break;
+      case 'droneGrab': renderer.fx.burst(e.at, '#ffd58a', 6); renderer.fx.ring(e.at, '#8ce7d2'); sfx.drone(); break;
       case 'craftQueued': renderer.fx.burst(e.at, '#9ff7ff', 6); break;
       case 'complete':
         if (!state.completeSeen) {
@@ -263,6 +309,7 @@ function handleEvents(events) {
 // ---------- input ----------
 canvas.addEventListener('pointerdown', e => {
   if (e.cancelable) e.preventDefault();
+  if (travel) return;
   unlock();
   canvas.focus({ preventScroll: true });
   const hit = renderer.pick(e.clientX, e.clientY, state);
@@ -274,6 +321,7 @@ canvas.addEventListener('pointerdown', e => {
 });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 window.addEventListener('keydown', e => {
+  if (travel) { if (e.key === 'Escape') { e.preventDefault(); finishTravel(); } return; }
   if (ui.modalOpen()) return;
   const dir = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0] }[e.key];
   if (dir) {
@@ -302,11 +350,16 @@ function frame(t) {
   const dt = lastT ? Math.min(0.05, (t - lastT) / 1000) : 0;
   lastT = t;
 
+  // Cinematics suspend the simulation so the player never loses oxygen,
+  // swarm time, or control time while watching the arrival sequence.
+  if (renderTravelFrame(t, dt)) return;
   updateWork(dt);
+  if (renderTravelFrame(t, 0)) return;
   updateMovement(dt);
   handleEvents(tick(state, dt));
   syncScene();
   handleEvents(syncDoors(state));
+  if (renderTravelFrame(t, 0)) return;
 
   const room = state.scene === 'station' ? roomAt(eng.tile.x, eng.tile.y) : null;
   if (room && room !== lastRoom) {
@@ -339,4 +392,4 @@ else if (offline?.hopper || offline?.parts) {
 requestAnimationFrame(frame);
 
 // Debug hook for automated browser tests.
-window.__hollowOrbit = { get state() { return state; }, eng, useTarget, walkTo, toClient: renderer.toClient, get beacon() { return lastBeacon; }, get selection() { return selection; } };
+window.__hollowOrbit = { get state() { return state; }, eng, useTarget, walkTo, toClient: renderer.toClient, get beacon() { return lastBeacon; }, get selection() { return selection; }, get travelling() { return Boolean(travel); }, skipTravel: finishTravel };

@@ -23,6 +23,7 @@ An isometric, browser-based space-station restoration game. The target device is
 - Machines with a `requires` flag (turret pads) don't exist until that flag is set. Check `machineActive(state, m)` before drawing, picking or blocking with one.
 - Bump the `?v=` query strings in `index.html` with each release, so iOS doesn't serve stale files. Bump the renderer import in `main.js` too when its visuals change.
 - Character animation uses the existing path and work timer. Keep visual pose and tools outside persistent state and gameplay rules.
+- Travel cinematics are presentation-only: sync and persist the destination before starting, suspend simulation/input during the film, and keep Skip/Escape available. Never persist cinematic progress or debit oxygen during playback.
 
 ## File map
 | File | Purpose |
