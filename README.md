@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Visual pass 0.7.2: Full-height bulkheads
+
+All station walls are now 58 pixels tall in world-space art units, with 66-pixel pressure doors, reinforced horizontal rails, thicker headers and larger door panels. Foreground walls and door frames smoothly become translucent when their projected silhouettes would obstruct the engineer; other walls remain solid. Faded structures retain base outlines and door status lights. Transparent upper door panels no longer intercept taps behind them, while the lower frame remains selectable. This is a presentation change; room layout, collision, door locks and saves are unchanged.
+
 ## Visual pass 0.7.1: Hull-mounted solar wings
 
 Two solar wings are now physically attached to the outer hull of the Comms Deck and Solar Gallery. Bolted mounting saddles, triangulated support trusses, cable runs, rotary joints and central spines connect the segmented photovoltaic leaves to the station. Damaged arrays remain partly folded with cracked cells; restoring the existing solar console deploys both wings and adds a subtle cell sheen. The wings are decorative and do not alter the map, collision, energy costs or save format.

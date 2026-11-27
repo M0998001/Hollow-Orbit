@@ -4,12 +4,39 @@ import { tileAt, roomAt, doorAt, isDoorOpen, liveDebris, FLOOR, WALL, DOOR, AST,
 import { isRestored, roomLit, roomAccessible, powerCap, targetPos, hopperCap, mitePos } from './systems.js';
 
 export const TW = 64, TH = 32;
-const WALL_H = 26, SHORT_WALL_H = 7;
+export const WALL_H = 58, DOOR_H = 66;
+const FADED_HULL_ALPHA = .12;
 
 export const project = (x, y) => ({ x: (x - y) * TW / 2, y: (x + y) * TH / 2 });
 export function unproject(px, py) {
   const a = px / (TW / 2), b = py / (TH / 2);
   return { x: (a + b) / 2, y: (b - a) / 2 };
+}
+
+// Rendering-only screen-space occlusion, independent of room membership.
+// The depth comparison matches the painter's ordering. A small padding
+// starts the fade before the moving engineer enters the silhouette.
+export function hullOccludes(x,y,player,height,door=false){
+  const depth=x+y+(door?.02:0),playerDepth=player.x+player.y+.05;
+  if(depth<playerDepth-.12)return false;
+  const p=project(x,y),q=project(player.x,player.y);
+  const half=door?TW*.28:TW/2;
+  const overlap=half+26-Math.abs(p.x-q.x);
+  if(overlap<=0)return false;
+  // A projected prism has a sloping roof and base. Use the nearest
+  // horizontal point of the padded character envelope, not a whole room.
+  const nearest=Math.max(0,Math.abs(p.x-q.x)-26);
+  const taper=door?TH*.28:TH/2;
+  const roof=p.y-height-taper*(1-nearest/half);
+  const base=p.y+taper*(1-nearest/half);
+  return roof<q.y+12&&base>q.y-78;
+}
+export function easeHullAlpha(previous,occluded,dt){
+  const target=occluded?FADED_HULL_ALPHA:1;
+  if(previous===undefined)return target;
+  const k=1-Math.exp(-Math.max(0,dt)*(occluded?34:9));
+  const next=previous+(target-previous)*k;
+  return Math.abs(next-target)<.002?target:next;
 }
 
 // ---------- colour helpers ----------
@@ -34,6 +61,12 @@ export function createRenderer(canvas) {
   const known = Object.fromEntries(ROOMS.map(r => [r.id, 0]));
   let darkness = 1;
   const doorAnim = {}; // door id -> 0 (closed) .. 1 (open)
+  const hullAlpha = new Map(); // transient transparency, keyed by tile
+  const hullKey=(x,y)=>y*MAP_W+x;
+  function updateHullAlpha(x,y,eng,dt,door=false){
+    const key=hullKey(x,y),alpha=easeHullAlpha(hullAlpha.get(key),hullOccludes(x,y,eng,door?DOOR_H+4:WALL_H,door),dt);
+    hullAlpha.set(key,alpha);return alpha;
+  }
   let particles = [], floaters = [], rings = [], zaps = [];
   let eggFlash = 0;
   let shake = 0;
@@ -537,13 +570,10 @@ export function createRenderer(canvas) {
       },
     };
   }
-  function drawWall(x,y,playerRoom){
+  function drawWall(x,y,alpha){
     const p=project(x,y);
-    if(!artVisible(p,100))return;
-    const ahead=isFloorish(x+1,y)||isFloorish(x,y+1);
-    const h=ahead?WALL_H:SHORT_WALL_H;
-    const behindRoom=roomAt(x-1,y)||roomAt(x,y-1);
-    const fade=ahead&&behindRoom&&behindRoom===playerRoom;
+    if(!artVisible(p,120))return;
+    const h=WALL_H;
     const L=tileLight(x,y),K=tileKnown(x,y),style=DECK_STYLES[nearbyRoom(x,y)]||defaultDeck;
     const exposure=Math.min(1,.23+K*.28+L*.49),hash=hashTile(x,y);
     const top=mix('#172332','#7a929b',exposure*.85);
@@ -551,16 +581,19 @@ export function createRenderer(canvas) {
     const edge=mix('#25333d','#99acb3',exposure*.67);
     const dark=mix('#0c1420','#293b48',exposure);
     const trim=mix('#523d31',style.trim,exposure);
-    ctx.save();ctx.globalAlpha=fade?.28:1;
+    ctx.save();ctx.globalAlpha=alpha;
     const left=deckPoint(p,-.5,.5),right=deckPoint(p,.5,-.5),front=deckPoint(p,.5,.5);
     for(const [a,b,shade,side] of [[left,front,.06,0],[front,right,.17,1]]){
       const plane=hullPlane(a,b);
       const base=mix(panel,'#0b1521',shade);
       plane.rect(0,0,1,h,base,'#101a25',1);
       // Continuous skirting and an armoured upper rail.
+      // Reduce overlapping decorative layers as the hull turns transparent.
+      ctx.globalAlpha=alpha*alpha;
       plane.rect(0,0,1,Math.min(4,h),dark);
       plane.line(0,Math.min(4,h),1,Math.min(4,h),edge,.75);
-      plane.rect(0,h-3,1,h,top,'#17232d',.7);
+      plane.rect(0,h-5,1,h,top,'#17232d',.9);
+      plane.line(.04,h-5,.96,h-5,edge,1.25);
       if(h>15){
         plane.rect(.10,5,.90,h-5,mix(base,'#0b1721',.20),dark,.9);
         plane.line(.12,h-6,.88,h-6,edge,.65);
@@ -593,6 +626,11 @@ export function createRenderer(canvas) {
           plane.line(.18,h-8,.42,h-8,edge,.6);
           plane.line(.57,h-8,.82,h-8,edge,.6);
         }
+        // Mid-height reinforcement rail and fasteners emphasize the taller hull.
+        plane.rect(.04,26,.96,29,dark,edge,.65);
+        for(const u of [.10,.90]){
+          const bolt=plane.at(u,27.5);ellipse(bolt[0],bolt[1],1.4,1.15,edge,dark,.65);
+        }
         // Subtle emergency amber becomes cool teal when this room is powered.
         if((hash+side)%3===0){
           const lightColor=mix('#9a6244','#78e4d4',L);
@@ -600,21 +638,22 @@ export function createRenderer(canvas) {
           plane.line(.39,h-2.5,.62,h-2.5,lightColor,1.4);
         }
       }
+      ctx.globalAlpha=alpha;
     }
     diamond(p.x,p.y-h,TW,TH,top,'#192631',1);
+    ctx.globalAlpha=alpha*alpha;
     deckRect(p,-.41,-.41,.41,.41,mix(top,'#17212a',.27),edge,.7,h);
     deckLine(p,-.39,-.39,.39,-.39,edge,1,h);
     deckLine(p,-.39,-.39,-.39,.39,edge,1,h);
-    // Cutaway foreground walls retain the same low profile as before.
-    if(h===SHORT_WALL_H){
-      if(hash%3===0)deckRect(p,-.34,-.15,.34,.15,trim,null,1,h);
-    }else{
-      deckRect(p,-.25,-.075,.25,.075,dark,edge,.65,h);
-    }
+    deckRect(p,-.25,-.075,.25,.075,dark,edge,.65,h);
+    // Keep a visible structural outline at the base when the wall fades.
+    ctx.globalAlpha=Math.max(.28,alpha);
+    deckLine(p,-.5,.5,.5,.5,edge,1.35);
+    deckLine(p,.5,.5,.5,-.5,edge,1.35);
     ctx.restore();
   }
 
-  function drawDoor(state,door,t,dt,playerRoom){
+  function drawDoor(state,door,t,dt,alpha){
     const p=project(door.x,door.y);
     if(!artVisible(p,110))return;
     const open=isDoorOpen(state,door),a=doorAnim[door.id]??(open?1:0);
@@ -627,17 +666,13 @@ export function createRenderer(canvas) {
     // Orient the visible face left-to-right so details are never mirrored.
     posts.sort((a,b)=>a[0]-b[0]);
     const plane=hullPlane(posts[0],posts[1]);
-    const behindRoom=roomAt(door.x-1,door.y)||roomAt(door.x,door.y-1);
-    const fade=behindRoom&&behindRoom===playerRoom;
     const steel=mix('#334451','#879ca6',.28+L*.65);
     const edge=mix('#3e5665','#b3c6c9',L*.65);
     const leaf=mix('#3c4d5a','#627784',L*.7);
     const recess='#17252f',amber='#c39555';
     const led=open?'#77e8c4':door.lock.type==='repair'?'#f5b75f':'#e68079';
-    const height=WALL_H+7;
-    ctx.save();
-    // Keep the actual opening clear; a nearby frame fades as before.
-    ctx.globalAlpha=fade?(open?.42:.65):1;
+    const height=DOOR_H;
+    ctx.save();ctx.globalAlpha=alpha;
     // Door sill, rails and recessed gasket.
     plane.rect(0,0,1,3,recess,edge,.7);
     plane.line(.10,2,.90,2,edge,.9);
@@ -646,34 +681,43 @@ export function createRenderer(canvas) {
       for(const [u0,u1,side] of [[.13,.13+slide*.74,0],[.87-slide*.74,.87,1]]){
         if(u1-u0<.003)continue;
         plane.rect(u0,3,u1,height-6,leaf,'#0d1923',1);
+        ctx.globalAlpha=alpha*alpha;
         const inset=Math.min(.035,(u1-u0)*.18);
         plane.rect(u0+inset,7,u1-inset,height-10,mix(leaf,'#142331',.27),recess,.8);
         plane.line(u0+inset,height-10,u1-inset,height-10,edge,.7);
         plane.line(u0+inset,9,u1-inset,9,edge,.65);
         if(u1-u0>.18){
           const mid=(u0+u1)/2;
-          plane.rect(mid-.065,13,mid+.065,20,recess);
-          plane.line(mid-.036,16,mid+.036,16,amber,1.7);
+          plane.rect(mid-.065,26,mid+.065,37,recess);
+          plane.line(mid-.036,31,mid+.036,31,amber,2);
+          plane.rect(u0+inset,14,u1-inset,17,steel,recess,.75);
+          plane.rect(u0+inset,44,u1-inset,47,steel,recess,.75);
         }
+        ctx.globalAlpha=alpha;
       }
     }
     // Thick jambs are articulated, with pistons, safety stripes and a
     // physical header that remains visible even after the panels retract.
     for(const [u0,u1] of [[-.025,.16],[.84,1.025]]){
       plane.rect(u0,0,u1,height,steel,'#101b27',1.2);
+      ctx.globalAlpha=alpha*alpha;
       plane.rect(u0+.025,4,u1-.025,height-5,recess,edge,.75);
       plane.line((u0+u1)/2,6,(u0+u1)/2,height-7,edge,2.4);
       plane.rect(u0,0,u1,5,steel,edge,.8);
       for(let z=7;z<15;z+=4)plane.rect(u0+.018,z,u1-.018,z+2,amber);
-      plane.rect(u0,height-7,u1,height-3,steel,edge,.7);
+      plane.rect(u0,height-10,u1,height-4,steel,edge,.9);
+      ctx.globalAlpha=alpha;
     }
-    plane.rect(-.035,height-6,1.035,height+1,steel,'#13202a',1.2);
-    plane.rect(.14,height-4,.86,height-.5,recess,edge,.6);
-    plane.line(.22,height-2.2,.78,height-2.2,led,1.4);
+    plane.rect(-.055,height-9,1.055,height+1,steel,'#13202a',1.5);
+    ctx.globalAlpha=alpha*alpha;
+    plane.rect(.14,height-6,.86,height-.5,recess,edge,.8);
+    ctx.globalAlpha=Math.max(.36,alpha);
+    plane.line(.22,height-3.2,.78,height-3.2,led,2);
     const ledP=plane.at(.5,height+2.7);
     ellipse(ledP[0],ledP[1],4.5,2.6,'#1a2934',edge,.8);
     ellipse(ledP[0],ledP[1],2.1,1.15,led);
-    if(open)plane.line(.21,2,.79,2,'#79d6c5',1);
+    ctx.globalAlpha=Math.max(.3,alpha);
+    plane.line(.04,1,.96,1,open?'#79d6c5':edge,1.35);
     ctx.restore();
   }
 
@@ -909,7 +953,7 @@ export function createRenderer(canvas) {
       poly([p(x0,v0,z),p(x1,v0,z),p(x1,v1,z),p(x0,v1,z)],fill,stroke,lw);
     const beam=(a,b,fill,w=1)=>line(a[0],a[1],b[0],b[1],fill,w);
     const steel='#536d7a',edge='#a8bac0',ink='#142331',amber='#d19a59';
-    // A steel saddle overlaps the hull cap and the outboard wall face.
+    // A steel saddle overlaps the base of the outboard wall face.
     face(-.23,-.37,.20,.37,7,'#657c88',ink,1);
     poly([p(.20,-.37,7),p(.20,.37,7),p(.20,.37,0),p(.20,-.37,0)],'#3d515f',ink,1);
     beam(p(-.21,-.35,7.4),p(.17,-.35,7.4),edge,.9);
@@ -1485,12 +1529,11 @@ export function createRenderer(canvas) {
     if (f.selection) drawSelection(f.selection, t, state);
     drawRoute(eng, t);
 
-    const playerRoom = roomAt(Math.round(eng.x), Math.round(eng.y));
     const list = [];
     for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
       const type = tileAt(x, y);
-      if (type === WALL) list.push({ d: x + y, fn: () => drawWall(x, y, playerRoom) });
-      else if (type === DOOR) { const door = doorAt(x, y); list.push({ d: x + y + 0.02, fn: () => drawDoor(state, door, t, dt, playerRoom) }); }
+      if (type === WALL) {const alpha=updateHullAlpha(x,y,eng,dt);list.push({d:x+y,fn:()=>drawWall(x,y,alpha)});}
+      else if (type === DOOR) {const door=doorAt(x,y),alpha=updateHullAlpha(x,y,eng,dt,true);list.push({d:x+y+.02,fn:()=>drawDoor(state,door,t,dt,alpha)});}
     }
     for (const d of liveDebris(state)) list.push({ d: d.x + d.y, fn: () => drawDebris(d, t) });
     (state.drones || []).forEach((dr, i) => list.push({ d: dr.x + dr.y + 0.6, fn: () => drawDrone(dr, t, i, state, dt) }));
@@ -1547,7 +1590,12 @@ export function createRenderer(canvas) {
     for (const d of liveDebris(state)) test(d, { type: 'debris', id: d.id }, d.big ? 40 : 30);
     for (const m of MACHINES) if (machineActive(state, m)) test(m, { type: 'machine', id: m.id }, m.kind === 'comms' ? 64 : m.kind === 'pad' ? 44 : 52);
     if (state.flags.egg) test(EGG_SPOT, { type: 'nest', id: 'nest' }, 50);
-    for (const d of DOORS) if (!isDoorOpen(state, d)) test(d, { type: 'door', id: d.id }, 34, 30);
+    for (const d of DOORS) if (!isDoorOpen(state,d)) {
+      const alpha=hullAlpha.get(hullKey(d.x,d.y))??1;
+      // Transparent upper panels shouldn't intercept clicks on machines or
+      // floor behind them. The door's lower frame remains selectable.
+      test(d,{type:'door',id:d.id},alpha<.55?18:DOOR_H+5,22);
+    }
     }
     if (candidates.length) {
       candidates.sort((a, b) => b.d - a.d);
@@ -2059,5 +2107,5 @@ export function createRenderer(canvas) {
     return { x: r.left + s.x / dpr, y: r.top + s.y / dpr };
   }
 
-  return { resize, draw, drawTravel, drawIntro, pick, toClient, snap: () => { cam.ready = false; lumen.ready = false; }, fx: { burst, floater, ring, spark, addShake, zap, hitEgg, lumenPulse } };
+  return { resize, draw, drawTravel, drawIntro, pick, toClient, snap: () => { cam.ready = false; lumen.ready = false; hullAlpha.clear(); }, fx: { burst, floater, ring, spark, addShake, zap, hitEgg, lumenPulse } };
 }
