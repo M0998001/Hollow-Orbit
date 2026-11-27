@@ -10,7 +10,7 @@ export function createUI(handlers) {
     objective: $('objective'), objStep: $('objStep'), objTitle: $('objTitle'), objDetail: $('objDetail'), objProgress: $('objProgress'),
     banner: $('banner'), bannerName: $('bannerName'), bannerSub: $('bannerSub'),
     toast: $('toast'), bottom: $('bottom'), topbar: $('topbar'),
-    insp: $('inspector'), inspKind: $('inspKind'), inspTitle: $('inspTitle'), inspDesc: $('inspDesc'), inspMeta: $('inspMeta'), inspAction: $('inspAction'),
+    inspClose: $('inspClose'), insp: $('inspector'), inspKind: $('inspKind'), inspTitle: $('inspTitle'), inspDesc: $('inspDesc'), inspMeta: $('inspMeta'), inspAction: $('inspAction'),
     menu: $('menu'), soundBtn: $('soundBtn'), restartBtn: $('restartBtn'),
     intro: $('intro'), complete: $('complete'),
   };
@@ -49,7 +49,7 @@ export function createUI(handlers) {
     setTimeout(() => chip.classList.remove('pop'), 180);
   }
 
-  function update(state, selection) {
+  function update(state, selection, busyLabel = null) {
     const prevScrap = last.scrapN, prevParts = last.partsN;
     set(el.scrap, 'scrap', String(state.scrap));
     set(el.parts, 'parts', String(state.parts));
@@ -84,9 +84,11 @@ export function createUI(handlers) {
       set(el.inspTitle, 'it', d.title);
       set(el.inspDesc, 'id', d.desc);
       set(el.inspMeta, 'im', d.meta || '');
-      el.inspAction.hidden = !d.action;
-      if (d.action) set(el.inspAction, 'ia', d.action);
-      el.inspAction.disabled = d.enabled === false;
+      el.inspAction.hidden = !d.action && !busyLabel;
+      if (busyLabel) set(el.inspAction, 'ia', busyLabel);
+      else if (d.action) set(el.inspAction, 'ia', d.action);
+      el.inspAction.disabled = Boolean(busyLabel) || d.enabled === false;
+      el.inspClose.setAttribute('aria-label', busyLabel ? 'Cancel' : 'Close');
     }
     if (wasHidden !== el.insp.hidden) handlers.onLayout();
   }

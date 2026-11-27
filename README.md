@@ -23,7 +23,7 @@ You wake alone on a dark station. Salvage scrap, restart the reactor, and bring 
 
 **Power is a budget.** The reactor gives 4 power, and every restored machine draws some of it. You'll need the solar array before comms will fit.
 
-**Controls:** tap the floor to walk. Tap debris, machines or doors to walk over and use them. Follow the **gold marker** (or the edge arrow) to find your next goal. On desktop, the arrow keys/WASD and Enter also work.
+**Controls:** tap the floor to walk. Tap debris, machines or doors to open their info card, then press the card's button to act, or ✕ to back out (✕ also cancels an action that's already underway). Nothing is spent until you confirm. Follow the **gold marker** (or the edge arrow) to find your next goal. On desktop, the arrow keys/WASD and Enter also work.
 
 Progress saves automatically on the device. To reset, use **☰ → Restart station**.
 

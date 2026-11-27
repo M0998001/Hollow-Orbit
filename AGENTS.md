@@ -9,7 +9,8 @@ An isometric, browser-based space-station restoration game. The target device is
 1. **Always a clear next step.** The objective card and gold beacon must never point at nothing.
 2. **Every tap feels good.** Give immediate feedback: sound, particles, floating numbers, lighting.
 3. **Short sessions, reasons to return.** Machines keep producing while the player is away.
-4. **Mobile first.** Make thumb-sized targets, put no essential info only on hover, and respect safe areas.
+4. **Confirm before acting.** Tapping an object only selects it and opens its card. Actions (spending, salvaging, building) happen only from the card's button, and ✕ backs out. Walking on the floor is the only direct action.
+5. **Mobile first.** Make thumb-sized targets, put no essential info only on hover, and respect safe areas.
 
 ## Tech rules
 - Plain HTML/CSS/JavaScript with **ES modules** and **no build step or runtime dependencies**. GitHub Pages serves the repo root.

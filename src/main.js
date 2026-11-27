@@ -29,8 +29,8 @@ function makeEngineer(tile) {
 
 const renderer = createRenderer(canvas);
 const ui = createUI({
-  onAction: () => { if (selection) useTarget(selection, true); },
-  onDeselect: () => { selection = null; },
+  onAction: () => { if (selection && !busyWith(selection)) useTarget(selection); },
+  onDeselect: () => { cancelAction(); selection = null; },
   onToggleSound: () => { setMuted(!isMuted()); ui.setSound(!isMuted()); },
   onRestart: restart,
   onIntroClosed: () => { unlock(); state.introSeen = true; persist(); },
@@ -68,7 +68,29 @@ function walkTo(tile) {
 }
 
 /** Tap or action button on an interactable. */
-function useTarget(target, fromButton = false) {
+/** Tap on an interactable: open its card. Nothing happens until the player confirms. */
+function select(target) {
+  if (!isInteractive(state, target)) return;
+  clearTimeout(deselectTimer);
+  selection = target;
+  sfx.tap();
+}
+
+/** Is the engineer currently heading to, or working on, this target? */
+function busyWith(target) {
+  return sameTarget(eng.pending, target) || sameTarget(eng.work?.target, target);
+}
+
+/** The ✕ button: stop whatever the engineer was about to do. */
+function cancelAction() {
+  if (!eng.pending && !eng.work) return;
+  eng.pending = null; eng.work = null;
+  eng.path = eng.path.slice(0, 1); // finish the current step, then stop
+  ui.toast('Cancelled.');
+}
+
+/** Confirmed action (card button or Enter): walk over and do it. */
+function useTarget(target) {
   if (!isInteractive(state, target)) return;
   selection = target;
   const time = workTime(state, target);
@@ -92,7 +114,6 @@ function useTarget(target, fromButton = false) {
   if (!route) { ui.toast("Can't find a way there yet.", 'error'); sfx.error(); return; }
   setRoute(route);
   eng.pending = target;
-  if (!fromButton && !eng.path.length) startWork(target);
 }
 
 const sameTarget = (a, b) => a && b && a.type === b.type && a.id === b.id;
@@ -212,9 +233,9 @@ canvas.addEventListener('pointerdown', e => {
   unlock();
   canvas.focus({ preventScroll: true });
   const hit = renderer.pick(e.clientX, e.clientY, state);
-  if (hit?.target) { useTarget(hit.target); return; }
+  if (hit?.target) { select(hit.target); return; }
   if (hit?.tile) {
-    selection = null;
+    if (selection) { selection = null; }
     if (passable(state, hit.tile.x, hit.tile.y)) { walkTo(hit.tile); sfx.tap(); }
   }
 });
@@ -228,8 +249,8 @@ window.addEventListener('keydown', e => {
     const next = { x: from.x + dir[0], y: from.y + dir[1] };
     if (passable(state, next.x, next.y)) { selection = null; walkTo(next); }
   } else if ((e.key === 'Enter' || e.key === ' ') && selection) {
-    e.preventDefault(); useTarget(selection, true);
-  } else if (e.key === 'Escape') selection = null;
+    e.preventDefault(); if (!busyWith(selection)) useTarget(selection);
+  } else if (e.key === 'Escape') { cancelAction(); selection = null; }
 });
 
 window.addEventListener('resize', () => renderer.resize(ui.insets()));
@@ -268,7 +289,7 @@ function frame(t) {
   const beacon = currentObjective(state).id === 'done' ? null : objectiveTarget(state, eng.tile);
   lastBeacon = beacon;
   renderer.draw({ state, eng, t, dt, selection, beacon });
-  ui.update(state, selection);
+  ui.update(state, selection, selection && busyWith(selection) ? (eng.work ? 'Working…' : 'On the way…') : null);
   requestAnimationFrame(frame);
 }
 
