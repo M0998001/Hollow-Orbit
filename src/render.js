@@ -1,7 +1,7 @@
 // Canvas renderer: isometric station, lighting, effects and hit testing.
 import { COURIER_STAGES, MAP_W, MAP_H, ROOMS, DOORS, MACHINES, CRAFT_TIME, DRONE_WORK, BREACH, EGG_SPOT, EGG_SHIELD } from './data.js';
 import { tileAt, roomAt, doorAt, isDoorOpen, liveDebris, FLOOR, WALL, DOOR, AST, AST_W, AST_H, astTileAt, machineActive } from './map.js';
-import { isRestored, roomLit, roomAccessible, powerCap, targetPos, hopperCap, mitePos } from './systems.js';
+import { isRestored, roomLit, roomAccessible, powerCap, targetPos, hopperCap, mitePos, craftTime, level } from './systems.js';
 
 export const TW = 64, TH = 32;
 export const WALL_H = 58, DOOR_H = 66;
@@ -896,11 +896,11 @@ export function createRenderer(canvas) {
       const x=sx*.54;
       glow('#8de9ff',9,()=>{line(x,-22,x,-17,'#c8ffff',1.7);ellipse(x,-17,2.3,1.7,'#e4ffff');});
       for(let i=0;i<3;i++){const k=(t*.007+i*.31)%1;line(x+(i-1)*k*9,-19-k*5,x+(i-1)*k*12,-19-k*7,'#ffd39a',.8);}
-      diamond(0,-17,8+Math.max(0,Math.min(1,state.craft.progress/CRAFT_TIME))*11,5,'#9bb4bb','#354c57',.7);
+      diamond(0,-17,8+Math.max(0,Math.min(1,state.craft.progress/craftTime(state)))*11,5,'#9bb4bb','#354c57',.7);
     }else if(!on){eqDamage(-11,-14,15,9);eqCable([[-14,-19],[-9,-13],[-4,-16]],'#956c49',1.5);}
     eqScreen(-19,-11,12,9,on,t);statusLight(15,-9,on,t);ctx.restore();
     if(busy){
-      const prog=Math.max(0,Math.min(1,state.craft.progress/CRAFT_TIME));
+      const prog=Math.max(0,Math.min(1,state.craft.progress/craftTime(state)));
       ctx.save();ctx.beginPath();ctx.arc(p.x,p.y-61,9,0,Math.PI*2);ctx.strokeStyle='#0b1824';ctx.lineWidth=4;ctx.stroke();
       ctx.beginPath();ctx.arc(p.x,p.y-61,9,-Math.PI/2,-Math.PI/2+prog*Math.PI*2);ctx.strokeStyle='#8ff5e1';ctx.lineWidth=3;ctx.stroke();
       ctx.font='bold 9px system-ui';ctx.textAlign='center';ctx.fillStyle='#dffcf6';ctx.fillText(String(state.craft.queue),p.x,p.y-58);ctx.restore();
@@ -1797,7 +1797,7 @@ export function createRenderer(canvas) {
     // Repair evidence: fresh hull plates, then a violet nav-core glow once attuned
     if (stage >= 1) for (const [dx, dy] of [[-13, -46], [9, -36]]) eqRect(p.x + dx - 4, p.y + dy - 3, 8, 6, 1.2, '#c9ccc2', '#111e2b', 0.7);
     if (ready) glow('#bd82f6', 16, () => ellipse(p.x - 9, p.y - 58, 4, 4, '#e9d8ff'));
-    if (!ready) badge(p.x, p.y + 22, `M-12 · ${stage}/${COURIER_STAGES.length}`, '#ffcf6e');
+    badge(p.x, p.y + 22, ready ? `M-12 · SECTOR ${level(state, 'sector') + 1}` : `M-12 · ${stage}/${COURIER_STAGES.length}`, ready ? '#d7b8ff' : '#ffcf6e');
   }
 
   // ---------- Lumen, the hatchling ----------

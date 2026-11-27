@@ -1,5 +1,5 @@
 // DOM heads-up display. Reads state, never changes game rules.
-import { currentObjective, objectiveProgress, powerCap, powerUsed, describe } from './systems.js';
+import { currentObjective, objectiveProgress, powerCap, powerUsed, describe, stationRank } from './systems.js';
 
 const $ = id => document.getElementById(id);
 
@@ -34,15 +34,24 @@ export function createUI(handlers) {
   $('introStart').addEventListener('click', () => { el.intro.hidden = true; handlers.onIntroClosed(); });
   $('completeClose').addEventListener('click', () => { el.complete.hidden = true; });
   $('hatchClose').addEventListener('click', () => { $('hatch').hidden = true; });
-  // Ending: the choice, then an epilogue for the chosen path.
-  for (const choice of ['home', 'stay']) {
-    $(choice === 'home' ? 'endHome' : 'endStay').addEventListener('click', () => {
-      if (!handlers.onEnding(choice)) return;
-      $('endingChoose').hidden = true;
-      $(choice === 'home' ? 'endingHome' : 'endingStay').hidden = false;
-    });
+  // Upgrade buttons on a machine card. Each is a confirmed action.
+  const upgBox = $('inspUpgrades');
+  upgBox.addEventListener('click', e => { const b = e.target.closest('button[data-up]'); if (b && !b.disabled) handlers.onUpgrade(b.dataset.up); });
+  let lastUpg = '';
+  function renderUpgrades(list, busy) {
+    const key = JSON.stringify(list || null) + busy;
+    if (key === lastUpg) return;
+    lastUpg = key;
+    upgBox.hidden = !list || !list.length;
+    upgBox.replaceChildren(...(list || []).map(u => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'upg'; b.dataset.up = u.id; b.disabled = busy || !u.enabled;
+      const t = document.createElement('b'); t.textContent = u.label;
+      const m = document.createElement('small'); m.textContent = u.meta;
+      b.append(t, m);
+      return b;
+    }));
   }
-  $('endingClose').addEventListener('click', () => { $('ending').hidden = true; });
   el.objective.addEventListener('click', () => { el.objective.classList.toggle('collapsed'); handlers.onLayout(); });
 
   function disarmRestart() {
@@ -80,7 +89,7 @@ export function createUI(handlers) {
     set(el.crystals, 'crystals', away && state.expedition.haul ? `${state.crystals}+${state.expedition.haul}` : String(state.crystals));
 
     const obj = currentObjective(state);
-    set(el.objStep, 'objStep', obj.id === 'done' ? 'COMPLETE' : `${obj.index + 1} / ${obj.total}`);
+    set(el.objStep, 'objStep', obj.id === 'goals' ? `RANK ${stationRank(state)}` : `${obj.index + 1} / ${obj.total}`);
     set(el.objTitle, 'objTitle', obj.title);
     set(el.objDetail, 'objDetail', obj.detail);
     set(el.objProgress, 'objProgress', objectiveProgress(state));
@@ -108,6 +117,7 @@ export function createUI(handlers) {
       else if (d.action) set(el.inspAction, 'ia', d.action);
       el.inspAction.disabled = Boolean(busyLabel) || d.enabled === false;
       el.inspClose.setAttribute('aria-label', busyLabel ? 'Cancel' : 'Close');
+      renderUpgrades(d.upgrades, Boolean(busyLabel));
     }
     if (wasHidden !== el.insp.hidden) handlers.onLayout();
   }
@@ -143,11 +153,7 @@ export function createUI(handlers) {
     showIntro() { el.intro.hidden = false; },
     showComplete() { el.complete.hidden = false; },
     showHatch() { $('hatch').hidden = false; },
-    showEnding() {
-      $('endingChoose').hidden = false; $('endingHome').hidden = true; $('endingStay').hidden = true;
-      $('ending').hidden = false;
-    },
-    modalOpen() { return !el.intro.hidden || !el.menu.hidden || !el.complete.hidden || !$('hatch').hidden || !$('ending').hidden; },
+    modalOpen() { return !el.intro.hidden || !el.menu.hidden || !el.complete.hidden || !$('hatch').hidden; },
     resetCache() { last = {}; lastObjective = null; },
   };
 }

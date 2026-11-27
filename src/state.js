@@ -1,10 +1,10 @@
 // Game state shape, saving and loading. No DOM access (storage is injected).
-import { SPAWN, DEBRIS, MACHINES, DOORS, UPGRADES, EGG_SHIELD } from './data.js';
+import { SPAWN, DEBRIS, MACHINES, DOORS, UPGRADE_TRACKS, EGG_SHIELD } from './data.js';
 import { passable, tileAt, roomAt, machineAt, FLOOR } from './map.js';
 
-export const SAVE_KEY = 'hollow-orbit-save-v8';
-export const STATE_VERSION = 8;
-const OLD_KEYS = ['hollow-orbit-save-v7', 'hollow-orbit-save-v6', 'hollow-orbit-save-v5', 'hollow-orbit-save-v4', 'hollow-orbit-save-v3']; // older saves are upgraded in place
+export const SAVE_KEY = 'hollow-orbit-save-v9';
+export const STATE_VERSION = 9;
+const OLD_KEYS = ['hollow-orbit-save-v8', 'hollow-orbit-save-v7', 'hollow-orbit-save-v6', 'hollow-orbit-save-v5', 'hollow-orbit-save-v4', 'hollow-orbit-save-v3']; // older saves are upgraded in place
 
 export function newState(now = Date.now()) {
   return {
@@ -12,7 +12,7 @@ export function newState(now = Date.now()) {
     scrap: 0,
     parts: 0,
     crystals: 0,
-    upgrades: {},         // upgrade id -> true
+    upgrades: {},         // upgrade track id -> level
     scene: 'station',     // 'station' or 'asteroid'
     expedition: null,     // { o2, maxO2, mined: [node ids], haul } while on the asteroid
     stationPlayer: null,  // where the engineer stood before launching
@@ -24,7 +24,6 @@ export function newState(now = Date.now()) {
     eggWarmth: 0,         // feedings given to the egg (hatches at HATCH_FEEDS)
     lumenCool: 0,
     courierStage: 0,      // M-12 repairs completed (0-3)
-    ending: null,         // 'home' | 'stay' once chosen
     swarm: null,          // the active swarm (runtime only; not saved)
     cleared: [],          // debris ids already salvaged
     doors: {},            // door id -> true once opened
@@ -52,12 +51,20 @@ const nonNegInt = (v, fallback = 0) => (Number.isFinite(v) && v >= 0 ? Math.floo
 /** Validates untrusted saved data and fills in anything missing. */
 export function sanitize(raw, now = Date.now()) {
   const s = newState(now);
-  if (!raw || typeof raw !== 'object' || ![3, 4, 5, 6, 7, STATE_VERSION].includes(raw.version)) return s;
+  if (!raw || typeof raw !== 'object' || ![3, 4, 5, 6, 7, 8, STATE_VERSION].includes(raw.version)) return s;
   s.scrap = nonNegInt(raw.scrap);
   s.parts = nonNegInt(raw.parts);
   s.crystals = nonNegInt(raw.crystals);
   if (raw.upgrades && typeof raw.upgrades === 'object') {
-    for (const u of UPGRADES) if (raw.upgrades[u.id] === true) s.upgrades[u.id] = true;
+    for (const t of UPGRADE_TRACKS) {
+      const v = raw.upgrades[t.id];
+      if (Number.isFinite(v) && v > 0) s.upgrades[t.id] = Math.min(t.max, Math.floor(v));
+    }
+    // Saves before 0.9 had three one-off upgrades; convert them to equivalent levels.
+    const legacy = { tanks: ['oxygen', 2], thrusters: ['drones', 3], compressor: ['recycler', 2] };
+    for (const [old, [track, lvl]] of Object.entries(legacy)) {
+      if (raw.upgrades[old] === true) s.upgrades[track] = Math.max(s.upgrades[track] || 0, lvl);
+    }
   }
   s.cleared = Array.isArray(raw.cleared) ? [...new Set(raw.cleared.filter(id => DEBRIS_IDS.has(id)))] : [];
   for (const [key, set, target] of [['doors', DOOR_IDS, s.doors], ['machines', MACHINE_IDS, s.machines]]) {
@@ -79,14 +86,13 @@ export function sanitize(raw, now = Date.now()) {
   }
   s.eggWarmth = Math.min(3, nonNegInt(raw.eggWarmth));
   s.courierStage = Math.min(3, nonNegInt(raw.courierStage));
-  s.ending = s.courierStage === 3 && ['home', 'stay'].includes(raw.ending) ? raw.ending : null;
   s.swarmCount = Math.min(99, nonNegInt(raw.swarmCount));
   s.swarmsCleared = Math.min(s.swarmCount, nonNegInt(raw.swarmsCleared));
   s.eggShield = Math.min(EGG_SHIELD, Math.max(1, nonNegInt(raw.eggShield, EGG_SHIELD)));
   // An interrupted swarm is abandoned; the next one arrives shortly after reopening.
   s.swarmTimer = Math.min(Number.isFinite(raw.swarmTimer) && raw.swarmTimer > 0 ? raw.swarmTimer : 30, 75);
   if (raw.swarm) s.swarmTimer = 30;
-  s.droneCount = Math.min(3, nonNegInt(raw.droneCount));
+  s.droneCount = Math.min(3 + (s.upgrades.berths || 0), nonNegInt(raw.droneCount));
   if (s.machines.dock) s.droneCount = Math.max(1, s.droneCount);
   s.driftTimer = Number.isFinite(raw.driftTimer) && raw.driftTimer >= 0 ? raw.driftTimer : 0;
   s.nextDebrisId = Math.max(1, nonNegInt(raw.nextDebrisId, 1));

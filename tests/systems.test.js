@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { newState, sanitize, load, save, SAVE_KEY } from '../src/state.js';
 import {
   interact, tick, syncDoors, objectiveTarget, currentObjective, powerCap, powerFree,
-  targetPos, applyOffline, describe, workTime, findDriftSpot, maxOxygen, chooseEnding,
+  targetPos, applyOffline, describe, workTime, findDriftSpot, maxOxygen, stationRank, upgradeCost, trackBlocked, trackById, level, hopperCap,
 } from '../src/systems.js';
 import { pathToAdjacent, findPath, passable, liveDebris, AST, mitePath } from '../src/map.js';
 import { DEBRIS, MACHINES, DOORS, SPAWN, RECYCLE_INTERVAL, HOPPER_CAP, DRIFT_MAX, DRIFT_INTERVAL, BREACH, EGG_SPOT } from '../src/data.js';
@@ -15,20 +15,24 @@ const memoryStorage = () => {
 };
 
 /** Plays the game the way the guidance beacon suggests. Returns stats. */
-function autoplay(s, maxSteps = 1500) {
+function autoplay(s, maxSteps = 1500, until = 'goals') {
   let seconds = 0, steps = 0;
   const advance = dt => { seconds += dt; tick(s, dt); syncDoors(s); };
   syncDoors(s);
-  while (currentObjective(s).id !== 'done' && steps++ < maxSteps) {
+  while (currentObjective(s).id !== until && steps++ < maxSteps) {
     const target = objectiveTarget(s);
     assert.ok(target, `no target for objective ${currentObjective(s).id}`);
     const path = pathToAdjacent(s, s.player, targetPos(target, s));
     assert.ok(path, `no path to ${target.type}:${target.id} during ${currentObjective(s).id}`);
     advance((path.length - 1) / 3.2);
     s.player = path[path.length - 1];
-    advance(workTime(s, target));
-    const result = interact(s, target);
-    if (result.events.some(e => e.type === 'ending')) chooseEnding(s, 'stay');
+    let act = target;
+    if (target.type === 'machine' && ['research', 'goals'].includes(currentObjective(s).id)) {
+      const opt = (describe(s, target).upgrades || []).find(o => o.enabled);
+      if (opt) act = { ...target, upgrade: opt.id };
+    }
+    advance(workTime(s, act));
+    const result = interact(s, act);
     if (!result.ok) advance(1); // waiting on the recycler or fabricator
     syncDoors(s);
   }
@@ -54,7 +58,7 @@ test('with nothing cleared, every debris pile in the starting rooms is reachable
 test('the full milestone can be completed by following the guidance beacon', () => {
   const s = newState();
   const { seconds, steps } = autoplay(s);
-  assert.equal(currentObjective(s).id, 'done');
+  assert.equal(currentObjective(s).id, 'goals');
   assert.ok(s.flags.signal);
   assert.ok(s.droneCount >= 2);
   assert.ok(s.flags.egg, 'recovered the egg');
@@ -63,6 +67,7 @@ test('the full milestone can be completed by following the guidance beacon', () 
   assert.ok(s.swarmsCleared >= 3, 'survived three swarms');
   assert.ok(s.flags.hatched && s.flags.lumenTrip, 'hatched Lumen and took it to KX-7');
   assert.equal(s.courierStage, 3, 'repaired the courier');
+  assert.ok(stationRank(s) >= 1);
   console.log(`autoplay: ${seconds.toFixed(0)}s, ${steps} steps, swarms ${s.swarmCount}, cleared ${s.swarmsCleared}, turrets ${Object.keys(s.machines).filter(k => k.startsWith('p')).length}`);
   assert.equal(powerCap(s), 7);
   assert.ok(powerFree(s) >= 0);
@@ -274,17 +279,62 @@ test('a save made mid-expedition reopens on the station with the haul', () => {
   assert.ok(passable(loaded, loaded.player.x, loaded.player.y));
 });
 
-test('upgrades are bought in order and change the tuning', () => {
+test('upgrade tracks level up with rising costs and change the tuning', () => {
   const s = newState();
-  s.machines.lab = true; s.crystals = 20;
-  assert.ok(interact(s, { type: 'machine', id: 'lab' }).ok);
-  assert.ok(s.upgrades.tanks);
-  assert.equal(maxOxygen(s), 115);
-  assert.ok(interact(s, { type: 'machine', id: 'lab' }).ok);
-  assert.ok(s.upgrades.thrusters);
-  assert.equal(s.crystals, 10);
-  assert.equal(interact(s, { type: 'machine', id: 'lab' }).ok, true);
-  assert.equal(s.crystals, 2);
+  Object.assign(s.machines, { reactor: true, recycler: true, shuttle: true, lab: true, dock: true });
+  s.scrap = 500; s.parts = 100; s.crystals = 100;
+  const up = id => interact(s, { type: 'machine', id: trackById(id).machine, upgrade: id });
+  const first = upgradeCost(trackById('reactor'), 0), second = upgradeCost(trackById('reactor'), 1);
+  assert.ok(second.scrap > first.scrap, 'costs rise each level');
+  assert.ok(up('reactor').ok);
+  assert.equal(powerCap(s), 5, 'reactor level adds power');
+  assert.ok(up('oxygen').ok);
+  assert.equal(maxOxygen(s), 95);
+  assert.ok(up('recycler').ok);
+  assert.equal(hopperCap(s), 12);
+  assert.equal(stationRank(s), 3);
+  assert.equal(up('fab').ok, false, 'fabricator not restored');
+  assert.match(trackBlocked(s, trackById('berths')), /rank 5/);
+});
+
+test('reaching a rank unlocks new tracks', () => {
+  const s = newState();
+  Object.assign(s.machines, { reactor: true, dock: true });
+  s.scrap = 2000; s.parts = 500; s.crystals = 500;
+  let unlocked = false;
+  for (let i = 0; i < 5; i++) {
+    const r = interact(s, { type: 'machine', id: 'reactor', upgrade: 'reactor' });
+    if (r.events.some(e => e.type === 'toast' && /Drone berths/.test(e.message))) unlocked = true;
+  }
+  assert.ok(unlocked);
+  assert.equal(trackBlocked(s, trackById('berths')), null);
+});
+
+test('pre-0.9 one-off upgrades become levels', () => {
+  const s = sanitize({ version: 8, upgrades: { tanks: true, compressor: true }, machines: { reactor: true } });
+  assert.equal(level(s, 'oxygen'), 2);
+  assert.equal(level(s, 'recycler'), 2);
+});
+
+test('the endless goal never stalls: autoplay keeps ranking up', () => {
+  const s = newState();
+  autoplay(s);
+  const rank = stationRank(s);
+  let steps = 0;
+  const advance = dt => { tick(s, dt); syncDoors(s); };
+  while (steps++ < 600) {
+    const target = objectiveTarget(s);
+    assert.ok(target, 'always a next step');
+    const path = pathToAdjacent(s, s.player, targetPos(target, s));
+    assert.ok(path, `no path to ${target.type}:${target.id}`);
+    advance((path.length - 1) / 3.2); s.player = path[path.length - 1];
+    advance(workTime(s, target));
+    let t = target;
+    if (target.type === 'machine') { const opt = (describe(s, target).upgrades || []).find(o => o.enabled); if (opt) t = { ...target, upgrade: opt.id }; }
+    if (!interact(s, t).ok) advance(1);
+  }
+  console.log(`endless: rank ${rank} -> ${stationRank(s)}`);
+  assert.ok(stationRank(s) >= rank + 8, `rank only reached ${stationRank(s)}`);
 });
 
 test('mites have a route from the breach to the egg with every pad built', () => {
@@ -348,19 +398,13 @@ test('Lumen pulses at mites near the engineer and boosts crystal yields', () => 
   assert.equal(a.expedition.haul, 3);
 });
 
-test('the courier is repaired in three ordered stages, then the ending is chosen once', () => {
+test('the courier is repaired in three ordered stages, then charts sectors', () => {
   const s = newState();
   s.machines.reactor = true; s.scrap = 20; s.parts = 10; s.crystals = 20;
   const c = { type: 'machine', id: 'courier' };
-  assert.equal(chooseEnding(s, 'home'), false, 'not before repairs');
   assert.ok(interact(s, c).ok);
   assert.ok(interact(s, c).ok);
   assert.equal(s.crystals, 12);
-  const last = interact(s, c);
-  assert.ok(last.events.some(e => e.type === 'courierReady'));
-  assert.ok(interact(s, c).events.some(e => e.type === 'ending'));
-  assert.equal(chooseEnding(s, 'nonsense'), false);
-  assert.ok(chooseEnding(s, 'home'));
-  assert.equal(chooseEnding(s, 'stay'), false, 'only once');
-  assert.equal(sanitize(JSON.parse(JSON.stringify(s))).ending, 'home');
+  assert.ok(interact(s, c).events.some(e => e.type === 'courierReady'));
+  assert.ok(describe(s, c).upgrades.some(u => u.id === 'sector'), 'sector charting offered once repaired');
 });

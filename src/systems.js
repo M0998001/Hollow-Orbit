@@ -5,7 +5,7 @@ import {
   RECYCLE_INTERVAL, HOPPER_CAP, CRAFT_TIME, CRAFT_COST, CRAFT_QUEUE_MAX,
   OFFLINE_CAP_SECONDS, WORK_TIME, MAP_W, MAP_H,
   MAX_DRONES, DRONE_COST, DRONE_SPEED, DRONE_WORK, DRONE_HOPPER_MIN, DRIFT_INTERVAL, DRIFT_MAX,
-  UPGRADES, BASE_OXYGEN, LOW_OXYGEN,
+  UPGRADE_TRACKS, BASE_OXYGEN, LOW_OXYGEN,
   BREACH, EGG_SPOT, EGG_SHIELD, FIRST_SWARM_DELAY, SWARM_INTERVAL, MITE_SPEED, MITE_SPAWN_GAP,
   TURRET_RANGE, TURRET_STATS, TURRET_UPGRADE_COST, swarmSize, miteHp,
   HATCH_FEEDS, FEED_COST, LUMEN_RANGE, LUMEN_COOLDOWN, LUMEN_DAMAGE, LUMEN_CRYSTAL_BONUS, COURIER_STAGES,
@@ -19,20 +19,77 @@ export const roomById = id => ROOMS.find(r => r.id === id);
 export const isRestored = (s, id) => Boolean(s.machines[id]);
 
 export function powerCap(s) {
-  return MACHINES.reduce((n, m) => n + (isRestored(s, m.id) && m.powerCap ? m.powerCap : 0), 0);
+  const base = MACHINES.reduce((n, m) => n + (isRestored(s, m.id) && m.powerCap ? m.powerCap : 0), 0);
+  return base + (isRestored(s, 'reactor') ? level(s, 'reactor') : 0);
 }
 export function powerUsed(s) {
   return MACHINES.reduce((n, m) => n + (isRestored(s, m.id) && m.power ? m.power : 0), 0);
 }
 export const powerFree = s => powerCap(s) - powerUsed(s);
 
+// ---------- Upgrade tracks ----------
+export const level = (s, id) => (s.upgrades && Number.isFinite(s.upgrades[id]) ? s.upgrades[id] : 0);
+export const trackById = id => UPGRADE_TRACKS.find(u => u.id === id);
+/** Station rank: the sum of every upgrade level. Long-term unlocks key off it. */
+export const stationRank = s => UPGRADE_TRACKS.reduce((n, u) => n + level(s, u.id), 0);
+export function upgradeCost(track, lvl) {
+  const cost = {};
+  for (const [k, v] of Object.entries(track.base)) cost[k] = Math.round(v * Math.pow(track.growth, lvl));
+  return cost;
+}
+/** Why a track can't be bought right now (ignoring cost), or null if it can. */
+export function trackBlocked(s, track) {
+  const m = machineById(track.machine);
+  if (track.machine === 'courier' ? s.courierStage < COURIER_STAGES.length : !isRestored(s, track.machine)) return `Restore the ${m.name} first.`;
+  if (track.requires && !s.flags[track.requires]) return 'Not yet discovered.';
+  if ((track.unlockRank || 0) > stationRank(s)) return `Unlocks at station rank ${track.unlockRank}.`;
+  if (level(s, track.id) >= track.max) return 'Maxed out.';
+  return null;
+}
+export const nextCost = (s, track) => upgradeCost(track, level(s, track.id));
+/** Every track that is open right now, cheapest first by total cost. */
+export function openTracks(s) {
+  const total = c => Object.values(c).reduce((a, b) => a + b, 0);
+  return UPGRADE_TRACKS.filter(t => !trackBlocked(s, t)).sort((a, b) => total(nextCost(s, a)) - total(nextCost(s, b)));
+}
+/** The next long-term unlock the player is working towards. */
+export function nextUnlock(s) {
+  const r = stationRank(s);
+  return UPGRADE_TRACKS.filter(t => (t.unlockRank || 0) > r).sort((a, b) => a.unlockRank - b.unlockRank)[0] || null;
+}
+
+function buyUpgrade(s, id, at, events) {
+  const track = trackById(id);
+  if (!track) return { ok: false, message: '', events };
+  const blocked = trackBlocked(s, track);
+  if (blocked) return { ok: false, message: `${track.name}: ${blocked}`, events };
+  const cost = nextCost(s, track);
+  if (!canAfford(s, cost)) { events.push({ type: 'error', at }); return { ok: false, message: `${track.name} level ${level(s, id) + 1} needs ${missingText(s, cost)} more.`, events }; }
+  const rankBefore = stationRank(s);
+  pay(s, cost);
+  s.upgrades[id] = level(s, id) + 1;
+  events.push({ type: 'restore', id: track.machine, at });
+  for (const t of UPGRADE_TRACKS) {
+    if ((t.unlockRank || 0) > rankBefore && (t.unlockRank || 0) <= stationRank(s)) {
+      events.push({ type: 'toast', message: `Station rank ${stationRank(s)}! New upgrade track unlocked: ${t.name}.` });
+    }
+  }
+  return { ok: true, message: `${track.name} upgraded to level ${s.upgrades[id]}. ${track.desc}`, events };
+}
+
 // Upgrade-aware tuning
-export const hasUpgrade = (s, id) => Boolean(s.upgrades && s.upgrades[id]);
-export const hopperCap = s => (hasUpgrade(s, 'compressor') ? 16 : HOPPER_CAP);
-export const recycleInterval = s => (hasUpgrade(s, 'compressor') ? RECYCLE_INTERVAL / 2 : RECYCLE_INTERVAL);
-export const droneSpeed = s => (hasUpgrade(s, 'thrusters') ? DRONE_SPEED * 1.6 : DRONE_SPEED);
-export const maxOxygen = s => BASE_OXYGEN + (hasUpgrade(s, 'tanks') ? 40 : 0);
-export const nextUpgrade = s => UPGRADES.find(u => !hasUpgrade(s, u.id)) || null;
+export const hopperCap = s => HOPPER_CAP + 4 * level(s, 'recycler');
+export const recycleInterval = s => RECYCLE_INTERVAL / (1 + 0.25 * level(s, 'recycler'));
+export const craftTime = s => CRAFT_TIME / (1 + 0.25 * level(s, 'fab'));
+export const droneSpeed = s => DRONE_SPEED * (1 + 0.2 * level(s, 'drones'));
+export const droneWork = s => DRONE_WORK / (1 + 0.2 * level(s, 'drones'));
+export const maxDrones = s => MAX_DRONES + level(s, 'berths');
+export const maxOxygen = s => BASE_OXYGEN + 20 * level(s, 'oxygen');
+export const turretMultiplier = s => 1 + 0.5 * level(s, 'arc');
+export const lumenRange = s => LUMEN_RANGE + 0.25 * level(s, 'lumen');
+export const lumenDamage = s => LUMEN_DAMAGE + 0.5 * level(s, 'lumen');
+export const crystalBonus = s => (s.flags.hatched ? LUMEN_CRYSTAL_BONUS + Math.floor(level(s, 'lumen') / 3) : 0) + level(s, 'sector');
+const workScale = s => 1 / (1 + 0.15 * level(s, 'cutter'));
 const astNode = id => AST.nodes.find(n => n.id === id);
 
 export function canAfford(s, cost = {}) {
@@ -83,6 +140,10 @@ export function isInteractive(s, target) {
 }
 
 export function workTime(s, target) {
+  return baseWorkTime(s, target) * workScale(s);
+}
+function baseWorkTime(s, target) {
+  if (target.upgrade) { const t = trackById(target.upgrade); return t && !trackBlocked(s, t) && canAfford(s, nextCost(s, t)) ? 0.9 : WORK_TIME.info; }
   if (target.type === 'debris') return debrisById(target.id, s)?.big ? WORK_TIME.big : WORK_TIME.debris;
   if (target.type === 'node') return 0.9;
   if (target.type === 'egg') return s.flags.egg ? WORK_TIME.info : 1.4;
@@ -94,7 +155,7 @@ export function workTime(s, target) {
   if (m.kind === 'courier') {
     const stage = COURIER_STAGES[s.courierStage];
     if (stage) return canAfford(s, stage.cost) ? 1.4 : WORK_TIME.info;
-    return s.ending ? WORK_TIME.info : 0.5;
+    return WORK_TIME.info;
   }
   if (!isRestored(s, m.id)) {
     if (m.kind === 'locker') return WORK_TIME.locker;
@@ -102,10 +163,9 @@ export function workTime(s, target) {
   }
   if (m.kind === 'recycler') return s.hopper > 0 ? WORK_TIME.collect : WORK_TIME.info;
   if (m.kind === 'fabricator') return canAfford(s, CRAFT_COST) && s.craft.queue < CRAFT_QUEUE_MAX ? WORK_TIME.craft : WORK_TIME.info;
-  if (m.kind === 'dock') return canAfford(s, DRONE_COST) && s.droneCount < MAX_DRONES ? WORK_TIME.restore : WORK_TIME.info;
+  if (m.kind === 'dock') return canAfford(s, DRONE_COST) && s.droneCount < maxDrones(s) ? WORK_TIME.restore : WORK_TIME.info;
   if (m.kind === 'shuttle') return 0.6;
   if (m.kind === 'pad') return (s.turretLevels[m.id] || 1) < 2 && canAfford(s, TURRET_UPGRADE_COST) ? 1.0 : WORK_TIME.info;
-  if (m.kind === 'lab') { const u = nextUpgrade(s); return u && canAfford(s, u.cost) ? 0.8 : WORK_TIME.info; }
   return WORK_TIME.info;
 }
 
@@ -136,11 +196,11 @@ export function interact(s, target) {
   if (target.type === 'node') {
     const node = astNode(target.id);
     if (!node || !isInteractive(s, target)) return { ok: false, message: 'Already mined.', events };
-    const amount = node.crystals + (s.flags.hatched ? LUMEN_CRYSTAL_BONUS : 0);
+    const amount = node.crystals + crystalBonus(s);
     s.expedition.mined.push(node.id);
     s.expedition.haul += amount;
     events.push({ type: 'gain', res: 'crystals', amount, at });
-    const lumen = s.flags.hatched ? ' Lumen hums, and the crystals answer: +1.' : '';
+    const lumen = crystalBonus(s) ? ` Lumen and your sector charts add +${crystalBonus(s)}.` : '';
     return { ok: true, message: `Mined ${amount} crystals.${lumen} They're in your pack until you get back to the pod.`, events };
   }
   if (target.type === 'egg') {
@@ -186,6 +246,7 @@ export function interact(s, target) {
     return { ok: false, message: 'Locked.', events };
   }
 
+  if (target.upgrade) return buyUpgrade(s, target.upgrade, at, events);
   const m = machineById(target.id);
   if (!m) return { ok: false, message: '', events };
   if (m.kind === 'courier') {
@@ -197,11 +258,9 @@ export function interact(s, target) {
       events.push({ type: 'restore', id: m.id, at });
       if (s.courierStage < COURIER_STAGES.length) return { ok: true, message: `${stage.name} repaired. ${s.courierStage}/${COURIER_STAGES.length} done.`, events };
       events.push({ type: 'courierReady', at });
-      return { ok: true, message: 'Lumen hums against the nav core, and the crystal lattice lights up. The M-12 is flight-ready.', events };
+      return { ok: true, message: 'Lumen hums against the nav core, and the crystal lattice lights up. The M-12 is ready to scout deeper sectors of KX-7.', events };
     }
-    if (s.ending) return { ok: true, message: s.ending === 'home' ? 'The M-12 is back in its berth after your trip home. Hollow Orbit is yours now.' : 'Fuelled and ready, if you ever change your mind.', events };
-    events.push({ type: 'ending', at });
-    return { ok: true, message: 'Pre-flight checks complete. Time to decide.', events };
+    return { ok: true, message: m.doneDesc, events };
   }
 
   if (!isRestored(s, m.id)) {
@@ -256,17 +315,8 @@ export function interact(s, target) {
     events.push({ type: 'scene', scene: 'asteroid' });
     return { ok: true, message: `Touchdown. You have ${Math.round(maxOxygen(s))} seconds of oxygen.`, events };
   }
-  if (m.kind === 'lab') {
-    const u = nextUpgrade(s);
-    if (!u) return { ok: true, message: 'Every upgrade is installed. More research will come later.', events };
-    if (!canAfford(s, u.cost)) { events.push({ type: 'error', at }); return { ok: false, message: `${u.name} needs ${missingText(s, u.cost)} more. Crystals come from the asteroid.`, events }; }
-    pay(s, u.cost);
-    s.upgrades[u.id] = true;
-    events.push({ type: 'restore', id: m.id, at });
-    return { ok: true, message: `${u.name} installed. ${u.desc}`, events };
-  }
   if (m.kind === 'dock') {
-    if (s.droneCount >= MAX_DRONES) return { ok: false, message: `The dock is full: ${MAX_DRONES} drones.`, events };
+    if (s.droneCount >= maxDrones(s)) return { ok: false, message: `The dock is full: ${maxDrones(s)} drones. Drone berths add room.`, events };
     if (!canAfford(s, DRONE_COST)) { events.push({ type: 'error', at }); return { ok: false, message: `A new drone costs ${costText(DRONE_COST)}. Needs ${missingText(s, DRONE_COST)} more.`, events }; }
     pay(s, DRONE_COST);
     s.droneCount += 1;
@@ -305,8 +355,8 @@ export function tick(s, dt, { offline = false } = {}) {
   }
   if (isRestored(s, 'fabricator') && s.craft.queue > 0) {
     s.craft.progress += dt;
-    while (s.craft.progress >= CRAFT_TIME && s.craft.queue > 0) {
-      s.craft.progress -= CRAFT_TIME;
+    while (s.craft.progress >= craftTime(s) && s.craft.queue > 0) {
+      s.craft.progress -= craftTime(s);
       s.craft.queue -= 1;
       s.parts += 1;
       events.push({ type: 'gain', res: 'parts', amount: 1, at: targetPos({ type: 'machine', id: 'fabricator' }) });
@@ -368,14 +418,13 @@ const DONE = {
   fleet: s => s.droneCount >= 2,
   shuttle: s => isRestored(s, 'shuttle'),
   expedition: s => Boolean(s.flags.egg) && s.scene === 'station',
-  research: s => Object.keys(s.upgrades || {}).length > 0,
+  research: s => stationRank(s) > 0,
   defense: s => turretsBuilt(s) >= 2,
   swarms: s => s.swarmsCleared >= 3,
   hatch: s => Boolean(s.flags.hatched),
   bond: s => Boolean(s.flags.lumenTrip),
   courier: s => s.courierStage >= COURIER_STAGES.length,
-  decide: s => Boolean(s.ending),
-  done: () => false,
+  goals: () => false, // endless: always one more upgrade or unlock
 };
 
 export function objectiveIndex(s) {
@@ -407,8 +456,12 @@ export function objectiveProgress(s) {
     case 'hatch': return `Warmth ${s.eggWarmth}/${HATCH_FEEDS} · ${need(FEED_COST)}`;
     case 'bond': return 'Launch from the Survey Shuttle with Lumen';
     case 'courier': { const st = COURIER_STAGES[s.courierStage]; return st ? `${s.courierStage}/${COURIER_STAGES.length} · ${st.name}: ${need(st.cost)}` : 'Ready'; }
-    case 'decide': return 'Visit the M-12 in the Access Port';
-    case 'research': return isRestored(s, 'lab') ? need(nextUpgrade(s)?.cost || {}) : need({ scrap: 6 });
+    case 'goals': {
+      const t = openTracks(s)[0], u = nextUnlock(s);
+      const next = t ? `Next: ${t.name} Lv ${level(s, t.id) + 1} (${costText(nextCost(s, t))})` : 'Every open track is maxed';
+      return `Rank ${stationRank(s)} · ${next}${u ? ` · Rank ${u.unlockRank} unlocks ${u.name}` : ''}`;
+    }
+    case 'research': { const t = openTracks(s)[0]; return t ? `${t.name}: ${need(nextCost(s, t))}` : need({ scrap: 6 }); }
     default: return 'Station stable';
   }
 }
@@ -444,8 +497,7 @@ export function objectiveTarget(s, from = s.player) {
       if (d < bestD) { bestD = d; best = n; }
     }
     // Head home once the pack has enough for the next upgrade (or everything is mined)
-    const want = (nextUpgrade(s)?.cost.crystals || 4) - s.crystals;
-    return best && ex.haul < Math.max(want, 4) ? { type: 'node', id: best.id } : pod;
+    return best && ex.haul < 8 ? { type: 'node', id: best.id } : pod;
   }
   const o = OBJECTIVES[objectiveIndex(s)];
   const machine = id => ({ type: 'machine', id });
@@ -477,7 +529,7 @@ export function objectiveTarget(s, from = s.player) {
     }
     case 'hatch': return canAfford(s, FEED_COST) ? { type: 'nest', id: 'nest' } : machine('shuttle');
     case 'bond': return machine('shuttle');
-    case 'decide': return machine('courier');
+    case 'goals': return upgradeGoal(s, from, machine, getParts);
     case 'courier': {
       const st = COURIER_STAGES[s.courierStage];
       if (!st || canAfford(s, st.cost)) return machine('courier');
@@ -485,11 +537,7 @@ export function objectiveTarget(s, from = s.player) {
       if ((st.cost.scrap || 0) > s.scrap) return scrapSource(s, from);
       return machine('shuttle'); // crystals come from KX-7
     }
-    case 'research': {
-      if (!isRestored(s, 'lab')) return s.scrap >= 6 ? machine('lab') : scrapSource(s, from);
-      const u = nextUpgrade(s);
-      return u && canAfford(s, u.cost) ? machine('lab') : machine('shuttle');
-    }
+    case 'research': return upgradeGoal(s, from, machine, getParts);
     default: return null;
   }
 }
@@ -497,6 +545,15 @@ export function objectiveTarget(s, from = s.player) {
 // ---------- Inspector text ----------
 
 export function describe(s, target) {
+  const d = describeBase(s, target);
+  if (!d || target.type !== 'machine') return d;
+  const m = machineById(target.id);
+  const live = m.kind === 'courier' ? s.courierStage >= COURIER_STAGES.length : isRestored(s, m.id);
+  if (live && !d.upgrades) { const ups = upgradeOptions(s, m); if (ups.length) d.upgrades = ups; }
+  if (target.upgrade) d.repeatable = true; // keep the card open while upgrading
+  return d;
+}
+function describeBase(s, target) {
   if (!target) return null;
   if (target.type === 'node') {
     const mined = s.expedition?.mined.includes(target.id);
@@ -541,8 +598,7 @@ export function describe(s, target) {
   if (m.kind === 'courier') {
     const st = COURIER_STAGES[s.courierStage];
     if (st) return { kind: 'SYSTEM', title: m.name, desc: `${m.desc} Next: ${st.name}. ${st.desc}`, meta: `REPAIRS · ${s.courierStage}/${COURIER_STAGES.length} · ${costText(st.cost).toUpperCase()}`, action: `Repair ${st.name.toLowerCase()}`, enabled: canAfford(s, st.cost) };
-    if (s.ending) return { kind: 'SYSTEM', title: m.name, desc: m.doneDesc, meta: s.ending === 'home' ? 'HOME FLIGHT LOGGED' : 'BERTHED · STAYING', action: null };
-    return { kind: 'SYSTEM', title: m.name, desc: m.doneDesc, meta: 'FLIGHT-READY', action: 'Begin pre-flight', enabled: true };
+    return { kind: 'SYSTEM', title: m.name, desc: m.doneDesc, meta: `SCOUT · SECTOR ${level(s, 'sector') + 1}`, action: null, upgrades: upgradeOptions(s, m) };
   }
   if (!restored) {
     const check = m.kind === 'locker' ? { ok: true } : checkRestore(s, m);
@@ -562,21 +618,18 @@ export function describe(s, target) {
   if (m.kind === 'shuttle') {
     return { ...base, meta: `OXYGEN · ${Math.round(maxOxygen(s))}s · CRYSTALS · ${s.crystals}`, action: 'Launch expedition', enabled: true };
   }
-  if (m.kind === 'lab') {
-    const u = nextUpgrade(s);
-    if (!u) return { ...base, meta: 'ALL UPGRADES INSTALLED', action: null };
-    return { ...base, desc: `Next: ${u.name}. ${u.desc}`, meta: `COST · ${costText(u.cost).toUpperCase()} · YOU HAVE ${s.crystals}`, action: `Install ${u.name}`, enabled: canAfford(s, u.cost), repeatable: true };
-  }
+  if (m.kind === 'lab') return { ...base, meta: `STATION RANK · ${stationRank(s)}`, action: null };
+
   if (m.kind === 'recycler') return { ...base, meta: `HOPPER · ${s.hopper}/${hopperCap(s)} SCRAP`, action: s.hopper ? `Collect ${s.hopper} scrap` : 'Hopper empty', enabled: s.hopper > 0 };
   if (m.kind === 'dock') {
-    const full = s.droneCount >= MAX_DRONES;
-    return { ...base, meta: `DRONES · ${s.droneCount}/${MAX_DRONES}`, action: full ? 'Dock full' : `Build drone (${costText(DRONE_COST)})`, enabled: !full && canAfford(s, DRONE_COST), repeatable: true };
+    const full = s.droneCount >= maxDrones(s);
+    return { ...base, meta: `DRONES · ${s.droneCount}/${maxDrones(s)}`, action: full ? 'Dock full' : `Build drone (${costText(DRONE_COST)})`, enabled: !full && canAfford(s, DRONE_COST), repeatable: true };
   }
   if (m.kind === 'fabricator') {
     const meta = s.craft.queue ? `IN PRODUCTION · ${s.craft.queue}` : 'IDLE';
     return { ...base, meta, action: `Craft part (${costText(CRAFT_COST)})`, enabled: canAfford(s, CRAFT_COST) && s.craft.queue < CRAFT_QUEUE_MAX, repeatable: true };
   }
-  const metas = { reactor: `OUTPUT · ${m.powerCap} ⚡︎`, solar: `OUTPUT · ${m.powerCap} ⚡︎`, comms: 'SIGNAL · LOCKED', locker: 'EMPTY' };
+  const metas = { reactor: `OUTPUT · ${m.powerCap + level(s, 'reactor')} ⚡︎`, solar: `OUTPUT · ${m.powerCap} ⚡︎`, comms: 'SIGNAL · LOCKED', locker: 'EMPTY' };
   return { ...base, meta: metas[m.kind] || 'ONLINE', action: null };
 }
 
@@ -692,7 +745,7 @@ function updateDrones(s, dt, events) {
     const hover = { x: pos.x - 0.35, y: pos.y - 0.35 };
     if (!fly(drone, hover, dt, droneSpeed(s))) { drone.work = 0; continue; }
     drone.work += dt;
-    if (drone.work < DRONE_WORK) continue;
+    if (drone.work < droneWork(s)) continue;
     drone.work = 0;
     if (drone.job.type === 'debris') {
       const d = liveDebris(s).find(x => x.id === drone.job.id);
@@ -760,7 +813,7 @@ function endSwarm(s, won, events) {
   } else if (won) {
     s.swarmsCleared += 1;
     s.eggShield = Math.min(EGG_SHIELD, s.eggShield + 2); // the shield only partly recovers between swarms
-    const scrap = 4 + s.swarmsCleared, crystals = 1;
+    const scrap = 4 + s.swarmsCleared, crystals = 1 + Math.floor(s.swarmsCleared / 3);
     s.scrap += scrap; s.crystals += crystals;
     events.push({ type: 'toast', message: `Swarm repelled! The egg is safe. Salvaged ${scrap} scrap and ${crystals} crystal from the remains.` });
     events.push({ type: 'gain', res: 'scrap', amount: scrap, at: { ...EGG_SPOT } });
@@ -808,7 +861,7 @@ function updateSwarm(s, dt, events) {
     }
     if (!best) continue;
     w.cool[pad.id] = stats.cooldown;
-    best.hp -= stats.damage;
+    best.hp -= stats.damage * turretMultiplier(s);
     const at = mitePos(w, best);
     events.push({ type: 'zap', from: { x: pad.x, y: pad.y }, to: at, pad: pad.id });
     if (best.hp <= 0) {
@@ -820,12 +873,12 @@ function updateSwarm(s, dt, events) {
   // Lumen pulses at mites near the engineer
   if (s.flags.hatched) {
     s.lumenCool = (s.lumenCool || 0) - dt;
-    const near = w.mites.filter(m => !m.dead && Math.hypot(mitePos(w, m).x - s.player.x, mitePos(w, m).y - s.player.y) <= LUMEN_RANGE);
+    const near = w.mites.filter(m => !m.dead && Math.hypot(mitePos(w, m).x - s.player.x, mitePos(w, m).y - s.player.y) <= lumenRange(s));
     if (s.lumenCool <= 0 && near.length) {
       s.lumenCool = LUMEN_COOLDOWN;
       events.push({ type: 'lumenPulse', at: { ...s.player } });
       for (const m of near) {
-        m.hp -= LUMEN_DAMAGE;
+        m.hp -= lumenDamage(s);
         if (m.hp <= 0) { m.dead = true; s.scrap += 1; events.push({ type: 'gain', res: 'scrap', amount: 1, at: mitePos(w, m), mite: true }); }
       }
     }
@@ -835,10 +888,27 @@ function updateSwarm(s, dt, events) {
   else if (w.spawnLeft === 0 && w.mites.length === 0) endSwarm(s, w.leaks <= 2 ? true : 'held', events);
 }
 
-/** The player's final choice at the courier: 'home' or 'stay'. Both keep the station running. */
-export function chooseEnding(s, choice) {
-  if (s.courierStage < COURIER_STAGES.length || s.ending || !['home', 'stay'].includes(choice)) return false;
-  s.ending = choice;
-  if (choice === 'home') s.crystals += 5; // a parting gift from home: crystal stocks for the station
-  return true;
+/** Upgrade buttons for a machine's card: every track on it, open or not, with why. */
+export function upgradeOptions(s, m) {
+  return UPGRADE_TRACKS.filter(t => t.machine === m.id && !(t.requires && !s.flags[t.requires])).map(t => {
+    const lvl = level(s, t.id), blocked = trackBlocked(s, t), cost = nextCost(s, t);
+    return {
+      id: t.id,
+      label: `${t.name} · Lv ${lvl}${lvl >= t.max ? ' (max)' : ` → ${lvl + 1}`}`,
+      meta: blocked ? blocked : `${t.desc} Cost: ${costText(cost)}.`,
+      enabled: !blocked && canAfford(s, cost),
+    };
+  });
+}
+
+/** Points the beacon at the best next upgrade, or at what to gather for it. */
+function upgradeGoal(s, from, machine, getParts) {
+  const open = openTracks(s);
+  if (!open.length) return isRestored(s, 'lab') ? machine('shuttle') : machine('lab');
+  const ready = open.find(t => canAfford(s, nextCost(s, t)));
+  if (ready) return machine(ready.machine);
+  const cost = nextCost(s, open[0]);
+  if ((cost.parts || 0) > s.parts) return getParts(cost.parts, cost.scrap || 0) || scrapSource(s, from);
+  if ((cost.scrap || 0) > s.scrap) return scrapSource(s, from);
+  return machine('shuttle'); // crystals come from KX-7
 }

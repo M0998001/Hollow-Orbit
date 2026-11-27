@@ -101,7 +101,7 @@ export const MACHINES = [
     id: 'courier', kind: 'courier', name: 'M-12 Courier', room: 'port', x: 3, y: 3,
     cost: {}, verb: 'Repair courier',
     desc: 'Your personal courier, wedged into the emergency access port where it crash-landed. Scorched, but not beyond saving.',
-    doneDesc: 'Flight-ready. The nav core glows violet with attuned KX-7 crystal.',
+    doneDesc: 'Repaired as a deep-space scout. Its attuned nav core can chart deeper sectors of KX-7 for the shuttle.',
   },
   // Turret pads (milestone 0.6) appear once the mites arrive. `requires` hides them until that flag is set.
   { id: 'p1', kind: 'pad', name: 'Turret pad', room: 'core', x: 12, y: 11, cost: { parts: 2, scrap: 4 }, requires: 'mites', verb: 'Build arc turret',
@@ -116,11 +116,21 @@ export const MACHINES = [
     desc: 'A reinforced mounting pad on the mites\' route through the Launch Bay.', doneDesc: 'An arc turret. It zaps any mite that comes within range.' },
 ];
 
-// Research Bench upgrades, bought in this order with crystals.
-export const UPGRADES = [
-  { id: 'tanks',      name: 'Oxygen tanks',        desc: '+40 seconds of oxygen on every expedition.', cost: { crystals: 4 } },
-  { id: 'thrusters',  name: 'Drone thrusters',     desc: 'Drones fly 60% faster.',                      cost: { crystals: 6 } },
-  { id: 'compressor', name: 'Recycler compressor', desc: 'The recycler works twice as fast and holds 16 scrap.', cost: { crystals: 8 } },
+// ---------- Upgrade tracks (milestone 0.9: endless progression) ----------
+// Every system levels up. Cost for the next level = base × growth^level (rounded).
+// Tracks are bought from their machine's card. `unlockRank` gates long-term unlocks by
+// station rank (the sum of all levels); `requires` gates on a story flag.
+export const UPGRADE_TRACKS = [
+  { id: 'reactor',  machine: 'reactor',    name: 'Reactor output',       desc: '+1 power per level.',                                   base: { scrap: 12, parts: 2 },    growth: 1.55, max: 10 },
+  { id: 'recycler', machine: 'recycler',   name: 'Recycler throughput',  desc: 'Recycles 25% faster and holds 4 more scrap per level.', base: { scrap: 8, parts: 1 },     growth: 1.5,  max: 10 },
+  { id: 'fab',      machine: 'fabricator', name: 'Fabricator precision', desc: 'Parts are made 25% faster per level.',                  base: { scrap: 10, parts: 1 },    growth: 1.5,  max: 10 },
+  { id: 'drones',   machine: 'dock',       name: 'Drone thrusters',      desc: 'Drones fly and salvage 20% faster per level.',          base: { parts: 3, crystals: 2 },  growth: 1.55, max: 10 },
+  { id: 'berths',   machine: 'dock',       name: 'Drone berths',         desc: 'Room for one more drone per level.',                    base: { parts: 6, crystals: 6 },  growth: 2,    max: 3,  unlockRank: 5 },
+  { id: 'oxygen',   machine: 'shuttle',    name: 'Oxygen tanks',         desc: '+20 seconds of oxygen per level.',                      base: { crystals: 4 },            growth: 1.5,  max: 10 },
+  { id: 'arc',      machine: 'lab',        name: 'Arc capacitors',       desc: 'Every turret deals 50% more damage per level.',         base: { parts: 3, crystals: 3 },  growth: 1.6,  max: 10 },
+  { id: 'cutter',   machine: 'lab',        name: 'Cutter calibration',   desc: 'You salvage, mine and repair 15% faster per level.',    base: { scrap: 10, parts: 2 },    growth: 1.5,  max: 8 },
+  { id: 'lumen',    machine: 'lab',        name: 'Lumen bond',           desc: 'Lumen\'s pulse reaches further and hits harder. Every 3 levels, +1 crystal per outcrop.', base: { crystals: 6 }, growth: 1.6, max: 10, requires: 'hatched' },
+  { id: 'sector',   machine: 'courier',    name: 'Chart deeper sector',  desc: 'The M-12 scouts deeper into KX-7: +1 crystal per outcrop per sector.', base: { crystals: 10 }, growth: 1.7, max: 50, unlockRank: 8 },
 ];
 
 // ---------- The asteroid (milestone 0.5) ----------
@@ -235,12 +245,11 @@ export const OBJECTIVES = [
   { id: 'fleet',      title: 'Build a second drone',         detail: 'Tap the dock to build another drone for 2 parts and 4 scrap. Drones salvage and haul on their own.' },
   { id: 'shuttle',    title: 'Restore the survey shuttle',   detail: 'The Launch Bay, south of the Cargo Hold, is open now. Restoring the shuttle costs 4 parts and 10 scrap.' },
   { id: 'expedition', title: 'Follow the signal',            detail: 'Fly to the asteroid and find what\'s sending the signal. Watch your oxygen and get back to the pod in time.' },
-  { id: 'research',   title: 'Install your first upgrade',   detail: 'Restore the Research Bench in the Launch Bay, then spend asteroid crystals on an upgrade.' },
+  { id: 'research',   title: 'Install your first upgrade',   detail: 'Every restored system can be upgraded from its card. Restore the Research Bench in the Launch Bay for more tracks.' },
   { id: 'defense',    title: 'Defend the egg',               detail: 'Mites followed the shuttle home and are heading for the egg! Build arc turrets on the glowing pads along their route.' },
   { id: 'swarms',     title: 'Survive three swarms',         detail: 'Mites crawl in through a hull breach in the Solar Gallery. Add turrets, or upgrade them with crystals, to keep the egg\'s shield up.' },
   { id: 'hatch',      title: 'Hatch the egg',                detail: 'The egg is cracking. Feed it crystals at its cradle in the Launch Bay: 3 crystals, three times.' },
   { id: 'bond',       title: 'Take Lumen to KX-7',           detail: 'Lumen resonates with the crystals there, so every outcrop yields one extra. Bring back a haul together.' },
-  { id: 'courier',    title: 'Repair your courier',          detail: 'Lumen\'s hum released the sealed Access Port, north of the Cargo Hold. Your crashed M-12 is inside. It needs three repairs before it can fly.' },
-  { id: 'decide',     title: 'Home, or here?',               detail: 'The M-12 is flight-ready. Make your choice at the courier: fly home, or stay with Hollow Orbit.' },
-  { id: 'done',       title: 'Hollow Orbit endures',         detail: 'Thanks for playing this far! The station keeps running, and new chapters are on the way.' },
+  { id: 'courier',    title: 'Repair your courier',          detail: 'Lumen\'s hum released the sealed Access Port, north of the Cargo Hold. Your crashed M-12 is inside. Repair it to scout deeper sectors of KX-7.' },
+  { id: 'goals',      title: 'Expand Hollow Orbit',          detail: 'Upgrade every system to raise your station rank. Higher ranks unlock new upgrade tracks. There is always more to build.' },
 ];

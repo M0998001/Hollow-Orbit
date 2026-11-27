@@ -14,12 +14,21 @@ All station walls are now 58 pixels tall in world-space art units, with 66-pixel
 
 Two solar wings are now physically attached to the outer hull of the Comms Deck and Solar Gallery. Bolted mounting saddles, triangulated support trusses, cable runs, rotary joints and central spines connect the segmented photovoltaic leaves to the station. Damaged arrays remain partly folded with cracked cells; restoring the existing solar console deploys both wings and adds a subtle cell sheen. The wings are decorative and do not alter the map, collision, energy costs or save format.
 
-## Milestone 0.8: The Way Home
+## Milestone 0.9: Endless Orbit
 
-After your first trip to KX-7 with Lumen, its hum releases the sealed **Access Port**, north of the Cargo Hold. Your crashed **M-12 courier** is inside, the same ship from the opening.
+Hollow Orbit has no ending. It's a long-term progression game, and there's always another level to build.
 
-- Repair it in three confirmed stages: **hull plating** (20 scrap, 4 parts), **fusion drive** (6 parts, 8 crystals), and a **navigation core** that Lumen attunes (12 crystals).
-- Once it's flight-ready, **choose: fly home, or stay** with Hollow Orbit. Each choice has its own epilogue. Either way, the station and your save keep running.
+- **Every system levels up.** You buy upgrades from each machine's card, and each level costs more than the last:
+  - **Reactor:** +1 power per level.
+  - **Recycler:** faster, and holds more scrap.
+  - **Fabricator:** makes parts faster.
+  - **Drone Dock:** faster drones, and more drone berths.
+  - **Shuttle:** bigger oxygen tanks.
+  - **Research Bench:** stronger turrets, a faster cutter, and a deeper bond with Lumen.
+- **Station rank** is the sum of all your upgrade levels. Reaching certain ranks unlocks new tracks: **Drone berths** at rank 5, and **sector charting** at rank 8.
+- **Your M-12 courier**, crashed in the **Access Port** (north of the Cargo Hold, opened by Lumen's hum after your first trip to KX-7 together), is repaired in three stages: hull plating, fusion drive and a Lumen-attuned navigation core. Once it's repaired, it scouts **deeper sectors of KX-7**. Each sector adds +1 crystal to every outcrop, and there are up to 50 sectors.
+- Swarms keep growing, and their rewards grow with them, so the defense upgrades always matter.
+- The objective card always shows your next affordable upgrade and the next rank unlock, and the gold marker leads you there.
 
 ## Milestone 0.7: Lumen
 
@@ -106,7 +115,8 @@ Progress saves automatically on the device. To reset, use **☰ → Restart stat
 | 0.5 | ✅ Asteroid expedition, oxygen, crystals, research upgrades |
 | 0.6 | ✅ Tower defense: mite swarms, arc turrets, egg shield |
 | 0.7 | ✅ Egg hatching and Lumen, the companion: swarm pulse, crystal resonance |
-| 0.8 | ✅ The Access Port, M-12 courier repairs and the home-or-stay ending |
+| 0.8 | ✅ The Access Port and M-12 courier repairs |
+| 0.9 | ✅ Endless progression: leveled upgrade tracks on every system, station rank, rank unlocks, sector charting |
 
 ## Development
 
