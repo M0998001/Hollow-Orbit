@@ -21,7 +21,8 @@ An isometric, browser-based space-station restoration game. The target device is
 - Debris comes from two sources: fixed `DEBRIS` in data.js and `state.spawned` (drifted junk). Always use `liveDebris(state)` / `targetPos(target, state)`, never `DEBRIS` directly.
 - There are two scenes: `state.scene` is `'station'` or `'asteroid'`. `passable`/`findPath` follow the current scene. When an interaction changes the scene, `main.js` must call `syncScene()` before anything is saved.
 - Machines with a `requires` flag (turret pads) don't exist until that flag is set. Check `machineActive(state, m)` before drawing, picking or blocking with one.
-- Bump the `?v=` query strings in `index.html` with each release, so iOS doesn't serve stale files.
+- Bump the `?v=` query strings in `index.html` with each release, so iOS doesn't serve stale files. Bump the renderer import in `main.js` too when its visuals change.
+- Character animation uses the existing path and work timer. Keep visual pose and tools outside persistent state and gameplay rules.
 
 ## File map
 | File | Purpose |

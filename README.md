@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Visual pass 0.6.1: Salvage Engineer
+
+The engineer wears a layered ivory and orange EVA suit, with a reflective teal visor, articulated boots and twin-tank backpack. The walk cycle follows distance travelled, with eased gait and facing transitions. Confirmed repairs and construction use a visible arc torch with nozzle sparks; salvage, crystal mining and locker opening use a swinging wrench. Collection, egg recovery and travel use a simple reach pose. Travel speed, work timers, saves, resources and progression are unchanged.
+
 ## Milestone 0.6: Something Followed You Home
 
 After your first upgrade, **mites** start crawling in through a hull breach in the Solar Gallery. They head through the station toward the egg in the Launch Bay.

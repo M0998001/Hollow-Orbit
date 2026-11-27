@@ -395,106 +395,139 @@ export function createRenderer(canvas) {
     ctx.textBaseline = 'alphabetic';
   }
 
-  // The engineer: a chunky, readable astronaut with front and back views,
-  // arm swing, a lit chest panel and a reflective visor.
-  function drawEngineer(eng, t) {
-    const p = project(eng.x, eng.y);
-    const walking = eng.path.length > 0;
-    const working = Boolean(eng.work);
-    // eng.turn eases between -1 (facing screen-left) and 1 (screen-right), so turns look like turns, not flips.
-    const f = eng.turn ?? eng.facing, back = eng.back && !working;
-    const cycle = (eng.stride ?? t * 0.016);
-    const bob = walking ? Math.abs(Math.cos(cycle)) * 1.8 : Math.sin(t * 0.0022) * 0.7;
-    const step = walking ? Math.sin(cycle) : 0;
-    // Screen direction of travel in this 3/4 view: diagonal, toward the camera unless walking away.
-    const fwdX = f * 0.9, fwdY = back ? -0.5 : 0.5;
-    const S = 1.12;
-    const outline = '#1b2738';
-    ctx.save(); ctx.translate(p.x, p.y);
-    // Tile ring + soft shadow
-    glow('#6affde', 10, () => ellipse(0, 4, 18, 8.5, null, '#7cfbe0aa', 1.4));
-    ellipse(0, 4, 12, 5, '#02080fcc');
-    ctx.scale(S, S);
-    ctx.translate(0, -bob);
-    if (walking) ctx.rotate(f * 0.05); // slight lean into the walk
-
-    const suit = (x, y, w, h) => {
-      const g = ctx.createLinearGradient(x, 0, x + w, 0);
-      g.addColorStop(0, '#ffffff'); g.addColorStop(0.55, '#e6eef5'); g.addColorStop(1, '#b8c7d6');
-      return g;
-    };
-    const limb = (x1, y1, x2, y2, w, color) => { ctx.lineCap = 'round'; line(x1, y1, x2, y2, outline, w + 2.4); line(x1, y1, x2, y2, color, w); };
-
-    // Backpack behind the body (front view)
-    if (!back) {
-      ctx.beginPath(); ctx.roundRect(-10 - 2 * f, -33, 20, 21, 5); ctx.fillStyle = '#7d90a3'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 1.2; ctx.stroke();
+  // Salvage engineer: layered ivory/orange EVA suit, articulated gait,
+  // and tools driven by the existing work timer. No game rules here.
+  function drawEngineer(eng, t, state) {
+    const p=project(eng.x,eng.y), work=eng.work;
+    const gait=eng.gait ?? (eng.path.length?1:0), phase=eng.stride ?? 0;
+    const f=eng.turn ?? eng.facing, back=eng.backBlend ?? Number(eng.back);
+    const target=work?targetPos(work.target,state):null;
+    const aim=target?project(target.x,target.y):null;
+    const dir=aim?(Math.sign(aim.x-p.x)||eng.facing):(f>=0?1:-1);
+    const progress=work?Math.min(1,work.t/work.dur):0;
+    const activity=work?Math.min(1,progress*9,(1-progress)*10):0;
+    const m=work&&MACHINES.find(m=>m.id===work.target.id);
+    const tool=!work?'none':work.target.type==='debris'||work.target.type==='node'||
+      (m?.kind==='locker'&&!isRestored(state,m.id))?'wrench':
+      work.target.type==='door'||(m&&(!isRestored(state,m.id)||['pad','dock','fabricator','lab'].includes(m.kind)))?'torch':'hand';
+    const step=Math.sin(phase)*gait;
+    const bob=Math.abs(Math.cos(phase))*1.7*gait+Math.sin(t*.0023)*.45*(1-gait);
+    const ink='#172332', ivory='#ece7d7', shadow='#a3b1b5', orange='#e58e42', dark='#314959';
+    const fx=f*.94, fy=(.5-back)*1.1;
+    function rr(x,y,w,h,r,fill,stroke=ink,lw=1) {
+      ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=fill;ctx.fill();
+      if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lw;ctx.stroke();}
     }
-    // Legs and boots: each foot strides forward along the walking direction and lifts on the way through,
-    // so the walk reads as stepping, not shuffling sideways. The far leg is drawn first.
-    const hipW = 4 * (1 - 0.25 * Math.abs(f));
-    const legs = [-1, 1].map(side => {
-      const s = walking ? side * step : 0;
-      const lift = walking ? Math.max(0, side * Math.cos(cycle)) * 2.6 : 0;
-      return { side, hx: side * hipW, fx: side * hipW + fwdX * s * 4, fy: -2 + fwdY * s * 3 - lift, near: side * f >= 0 };
-    }).sort((a, b) => (back ? b.near - a.near : a.near - b.near));
-    for (const L of legs) {
-      limb(L.hx, -13, L.fx, L.fy - 1, 6, L.near ? '#eef4f9' : '#c9d6e2');
-      ctx.beginPath(); ctx.roundRect(L.fx - 4 + fwdX * 1.5, L.fy - 2, 8, 5, 2.5); ctx.fillStyle = '#3d4b5e'; ctx.fill();
-      ctx.strokeStyle = outline; ctx.lineWidth = 1; ctx.stroke();
+    function grad(x,y,w,h,colors){
+      const g=ctx.createLinearGradient(x,y,x+w,y+h);
+      colors.forEach((c,i)=>g.addColorStop(i/(colors.length-1),c));return g;
     }
-    // Arms swing opposite the legs, along the direction of travel
-    const armSwing = walking ? -step : 0;
-    if (!working) limb(-8 * f, -28, -9 * f + fwdX * armSwing * 4, -17 + fwdY * armSwing * 3, 4.5, '#c7d4e0');
-    // Torso
-    ctx.beginPath(); ctx.roundRect(-10, -34, 20, 22, 7);
-    ctx.fillStyle = suit(-10, -34, 20, 22); ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 1.3; ctx.stroke();
-    // Belt
-    ctx.fillStyle = '#4a5a6e'; ctx.fillRect(-10, -16.5, 20, 3);
-    if (back) {
-      // Life-support pack with twin tanks and a status light
-      ctx.beginPath(); ctx.roundRect(-9, -33, 18, 19, 4); ctx.fillStyle = '#8193a6'; ctx.fill(); ctx.strokeStyle = outline; ctx.stroke();
-      for (const x of [-4.5, 4.5]) { ctx.beginPath(); ctx.roundRect(x - 3, -31, 6, 15, 3); ctx.fillStyle = '#f0a24a'; ctx.fill(); ctx.strokeStyle = outline; ctx.lineWidth = 0.8; ctx.stroke(); }
-      statusLight(0, -22, true, t);
-    } else {
-      // Chest panel with blinking lights
-      ctx.beginPath(); ctx.roundRect(-5 + 2 * f, -29, 10, 7, 2); ctx.fillStyle = '#2b3a4e'; ctx.fill();
-      const blink = Math.sin(t * 0.005) > 0;
-      ellipse(-2 + 2 * f, -25.5, 1.4, 1.4, blink ? '#6dffd9' : '#2f7d6d');
-      ellipse(2 + 2 * f, -25.5, 1.4, 1.4, blink ? '#8a5a2a' : '#ffb35c');
-      // Shoulder stripe
-      ctx.fillStyle = '#f0a24a'; ctx.fillRect(-10, -31, 4, 3); ctx.fillRect(6, -31, 4, 3);
+    function limb(ax,ay,bx,by,cx,cy,w,color){
+      ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();
+      ctx.moveTo(ax,ay);ctx.lineTo(bx,by);ctx.lineTo(cx,cy);
+      ctx.strokeStyle=ink;ctx.lineWidth=w+2.2;ctx.stroke();
+      ctx.strokeStyle=color;ctx.lineWidth=w;ctx.stroke();ctx.lineCap='butt';
     }
-    // Near arm (in front); reaches toward the target while working
-    if (working) {
-      const reach = 15 + Math.sin(t * 0.03) * 2;
-      limb(7 * f, -28, reach * f, -24, 4.8, '#f2f6fa');
-      ellipse(reach * f + 1.5 * f, -24, 3, 3, '#f0a24a', outline, 1);
-      // Cutting-tool spark
-      if (Math.random() < 0.5) glow('#9ff', 8, () => ellipse(reach * f + 5 * f, -24 + (Math.random() - 0.5) * 3, 1.5, 1.5, '#e8ffff'));
-    } else {
-      const hx = 9 * f - fwdX * armSwing * 4, hy = -16 - fwdY * armSwing * 3;
-      limb(8 * f, -28, hx, hy, 4.8, '#f2f6fa');
-      ellipse(hx, hy + 1, 2.8, 2.8, '#f0a24a', outline, 1);
+    ctx.save();ctx.translate(p.x,p.y);
+    ellipse(0,3,16,6.6,'#02080fb0');
+    ellipse(0,3,19,8,null,'#78d9d599',1.2);
+    ctx.scale(1.19,1.19);ctx.translate(0,-bob);
+    ctx.rotate(work?dir*activity*.06:f*gait*.045);
+    // Knees and individually lifted magnetic boots.
+    const legs=[-1,1].map(side=>{
+      const s=side*step,lift=Math.max(0,side*Math.cos(phase))*gait*3.2;
+      return {side,hx:side*4.5,x:side*5+fx*s*5.7,y:-1+fy*s*5-lift};
+    }).sort((a,b)=>a.y-b.y);
+    for(const l of legs){
+      const kx=(l.hx+l.x)*.5+fx*.9,ky=-8+(l.y+1)*.4;
+      limb(l.hx,-16,kx,ky,l.x,l.y-1,6.7,l.side*f>=0?ivory:shadow);
+      rr(kx-3.3,ky-2.5,6.6,4.5,1.4,orange);
+      rr(l.x-4.6+fx,l.y-2.4,9.2,5.8,2,dark);
+      line(l.x-3+fx,l.y+1.7,l.x+3+fx,l.y+1.7,'#8299a5',.9);
     }
-    // Helmet
-    const hg = ctx.createRadialGradient(-3, -47, 2, 0, -43, 13);
-    hg.addColorStop(0, '#ffffff'); hg.addColorStop(0.7, '#e3ebf2'); hg.addColorStop(1, '#a9b9c9');
-    ellipse(0, -43, 11.5, 11, hg, outline, 1.4);
-    // Neck ring
-    ctx.beginPath(); ctx.ellipse(0, -33.5, 8, 2.6, 0, 0, Math.PI * 2); ctx.fillStyle = '#5c6d82'; ctx.fill();
-    if (back) {
-      line(-8, -43, 8, -43, '#f0a24a', 2.2);
-    } else {
-      // Visor: gold-teal reflective glass with a highlight
-      const vg = ctx.createLinearGradient(-6 + 3 * f, -49, 6 + 3 * f, -37);
-      vg.addColorStop(0, '#53d6e8'); vg.addColorStop(0.55, '#1c5a7a'); vg.addColorStop(1, '#0e2b44');
-      ctx.beginPath(); ctx.ellipse(3 * f, -43, 8, 6.4, 0, 0, Math.PI * 2);
-      ctx.fillStyle = vg; ctx.fill(); ctx.strokeStyle = '#d9a64e'; ctx.lineWidth = 1.4; ctx.stroke();
-      ctx.beginPath(); ctx.ellipse(3 * f - 2.5, -45.5, 3, 1.5, -0.4, 0, Math.PI * 2); ctx.fillStyle = '#e9fdffcc'; ctx.fill();
+    const far=-dir;
+    const farX=far*11+fx*step*4,farY=-16+fy*step*3;
+    limb(far*8,-30,far*12,-24,farX,farY,5.4,shadow);
+    ellipse(farX,farY,3,3,dark,ink);
+    // Layered backpack, safety-orange canisters, harness and chest armor.
+    rr(-12-f*2,-36,24,23,5,'#536d7b');
+    rr(-14-f*2,-31,5,14,2,orange);
+    rr(9-f*2,-31,5,14,2,'#b56537');
+    rr(-10,-35,20,22,6,grad(-10,-35,20,22,['#fff4df',ivory,'#aab9b7']));
+    rr(-10,-17,20,4,1.4,dark);
+    rr(-2.5,-17,5,4,1,'#c4a26b');
+    ctx.save();ctx.globalAlpha=1-back;
+    rr(-5+2*f,-31,10,8,2,'#223d4b');
+    line(-3+2*f,-28,3+2*f,-28,'#84ebd9',1.2);
+    ellipse(-2+2*f,-25.5,1.2,1.2,'#ffc377');
+    rr(-10,-32,4,5,1,orange,null);rr(6,-32,4,5,1,orange,null);
+    ctx.restore();
+    ctx.save();ctx.globalAlpha=back;
+    rr(-10,-35,20,21,4,'#506b78');
+    for(const x of [-5,5]){
+      rr(x-3.5,-33,7,16,3,grad(x-3.5,-33,7,16,['#f8bd75','#d5803e','#88482e']));
+      line(x-2,-22,x+2,-22,'#51443b',1.4);
     }
-    // Antenna with beacon
-    line(-6 * f, -52, -7.5 * f, -59, '#9fb2c4', 1.3);
-    statusLight(-7.5 * f, -60, true, t);
+    rr(-2.5,-31,5,7,1,'#183440');
+    ellipse(0,-27,1.4,1.4,'#94f5df');
+    ctx.restore();
+    // Reflective smoked-teal helmet, orange rim and antenna.
+    const helmet=ctx.createRadialGradient(-5,-50,1,0,-43,15);
+    helmet.addColorStop(0,'#fff7e4');helmet.addColorStop(.57,'#e5dfcb');helmet.addColorStop(1,'#899da8');
+    ellipse(0,-43,13.2,12.5,helmet,ink,1.5);
+    rr(-9,-34.6,18,3.8,1.7,'#445d6c');
+    ctx.save();ctx.globalAlpha=1-back;
+    const vx=f*2.9;
+    ellipse(vx,-43.8,9.7,7.6,grad(vx-9,-50,18,13,['#87e7ec','#29798b','#122d44']),'#b77c41',1.5);
+    line(vx-5.7,-46.6,vx-1.2,-48.8,'#e3ffffcc',1.7);
+    line(vx+1,-38.8,vx+6,-40.5,'#ecae68',.9);
+    ctx.restore();
+    ctx.save();ctx.globalAlpha=back;
+    line(-9,-45,9,-45,orange,2.5);rr(-4,-48,8,5,1.2,'#596f7a');
+    ctx.restore();
+    rr(-13,-45,3,6,1,orange);rr(10,-45,3,6,1,orange);
+    line(-8,-53,-10,-60,'#a3b5bf',1.2);
+    ellipse(-10,-60,1.8,1.8,'#a4f9df',ink,.8);
+    // The near hand reaches toward the target. Wrench swings and torch flame
+    // are tied to normalized work progress and stop on cancellation.
+    const motion=work?Math.sin(progress*Math.PI*5)*activity:step;
+    const handX=dir*(work?11+6*activity:10)-fx*(work?0:step*4);
+    const aimY=aim?Math.sign(aim.y-p.y):1;
+    const handY=work?-20+aimY*3*activity+(tool==='wrench'?-5*motion:motion*1.7):-16-fy*step*3;
+    limb(dir*9,-30,dir*(work?12:11),-24,handX,handY,6,ivory);
+    rr(dir*9-3,-30,6,4.2,1.2,orange);
+    ellipse(handX,handY,3.5,3.5,dark,ink,1.1);
+    if(work&&tool!=='hand'){
+      ctx.save();ctx.translate(handX,handY);
+      ctx.rotate(tool==='wrench'?(-.58+motion*.65)*dir:aimY*.2*dir);
+      ctx.scale(dir,1);
+      if(tool==='wrench'){
+        line(0,0,11,0,ink,4.7);line(0,0,11,0,'#d6e3e7',2.8);
+        poly([[9,-2],[11,-5],[15,-5],[15,-2],[12,-2],[12,2],[15,2],[15,5],[11,5],[9,2]],'#c4d6dd',ink,.8);
+        ellipse(1,0,1.8,1.8,dark);
+        if(Math.sin(progress*Math.PI*5)>.82&&activity>.35){
+          line(15,-2,20,-5,'#ffd38c',1.4);line(15,1,21,2,'#f4a95b',1.1);line(14,3,17,7,'#fff2c3',1);
+        }
+      }else{
+        rr(-1,-3.5,9,7,2,'#e5a25b');rr(7,-2.3,5,4.6,1,'#8da7b3');
+        line(2,2,1,5,dark,3);
+        if(activity>.12){
+          const flicker=.8+.2*Math.sin(t*.065);
+          glow('#62dff5',9,()=>{
+            poly([[11,-2],[19+3*flicker,0],[11,2]],'#58cde8');
+            poly([[11,-1],[17+2*flicker,0],[11,1]],'#efffff');
+          });
+          for(let i=0;i<6;i++){
+            const age=(work.t*3.9+i*.173)%1;
+            const x=18+age*(4+i*1.2),y=(i-2.5)*age*3.2+age*age*4;
+            ctx.globalAlpha=(1-age)*activity;
+            line(x,y,x+2.5,y+(i-2.5)*.6,i%2?'#ffe3a5':'#8cecff',1.1);
+          }
+          ctx.globalAlpha=1;
+        }
+      }
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -701,7 +734,7 @@ export function createRenderer(canvas) {
     list.push({ d: 27, fn: () => drawSolarPanels(state, t) });
     if (!isRestored(state, 'dock')) list.push({ d: 23.5, fn: () => drawDormantDrones(t) });
     if (state.flags.egg) list.push({ d: 21, fn: () => { drawEgg(project(EGG_SPOT.x, EGG_SPOT.y), t, true); if (state.flags.mites) drawShield(state, t); } });
-    list.push({ d: eng.x + eng.y + 0.05, fn: () => drawEngineer(eng, t) });
+    list.push({ d: eng.x + eng.y + 0.05, fn: () => drawEngineer(eng, t, state) });
     list.sort((p, q) => p.d - q.d);
     for (const item of list) item.fn();
 
@@ -909,7 +942,7 @@ export function createRenderer(canvas) {
       else drawEgg(p, t);
     } });
     list.push({ d: AST.pod.x + AST.pod.y, fn: () => { const p = project(AST.pod.x, AST.pod.y); drawCapsule(p.x, p.y, true, t, 1); } });
-    list.push({ d: eng.x + eng.y + 0.05, fn: () => drawEngineer(eng, t) });
+    list.push({ d: eng.x + eng.y + 0.05, fn: () => drawEngineer(eng, t, state) });
     list.sort((p, q) => p.d - q.d);
     for (const item of list) item.fn();
     if (f.beacon) drawBeacon(targetPos(f.beacon, state), t);

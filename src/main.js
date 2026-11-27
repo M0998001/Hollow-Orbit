@@ -6,7 +6,7 @@ import {
   interact, tick, syncDoors, applyOffline, workTime, targetPos, isInteractive,
   objectiveTarget, roomLit, currentObjective, describe,
 } from './systems.js';
-import { createRenderer } from './render.js';
+import { createRenderer } from './render.js?v=061';
 import { createUI } from './ui.js';
 import { sfx, unlock, isMuted, setMuted } from './audio.js';
 
@@ -24,7 +24,7 @@ let lastBeacon = null, deselectTimer = 0, lastScene = state.scene;
 let dirty = false, saveClock = 0, lastT = 0, workFx = 0, completeTimer = null;
 
 function makeEngineer(tile) {
-  return { x: tile.x, y: tile.y, tile: { ...tile }, path: [], pending: null, work: null, facing: 1, back: false, turn: 1, stride: 0 };
+  return { x: tile.x, y: tile.y, tile: { ...tile }, path: [], pending: null, work: null, facing: 1, back: false, turn: 1, stride: 0, gait: 0, backBlend: 0 };
 }
 
 const renderer = createRenderer(canvas);
@@ -124,6 +124,7 @@ function startWork(target) {
   const dur = workTime(state, target);
   if (dur <= 0) { resolve(target); return; }
   eng.work = { target, t: 0, dur };
+  workFx = 0; // reset feedback cadence for each confirmed action
 }
 
 /** Launch or return: move the engineer to the new map and reframe the camera. Must run before persist(). */
@@ -159,9 +160,12 @@ function face(dx, dy) {
 }
 
 function updateMovement(dt) {
-  // Ease the body turn and advance the walk cycle (one stride per tile looks natural).
-  eng.turn += (eng.facing - eng.turn) * Math.min(1, dt * 14);
-  if (eng.path.length) eng.stride += dt * 3.2 * Math.PI;
+  // Preserve movement speed and traversal. Ease the cosmetic gait and
+  // advance its phase by actual distance, so it never walks in place.
+  const moving = eng.path.length > 0;
+  eng.gait += ((moving ? 1 : 0) - eng.gait) * (1 - Math.exp(-dt * (moving ? 13 : 20)));
+  if (eng.gait < .005) eng.gait = 0;
+  let travelled = 0;
   let budget = dt * 3.2; // tiles per second
   while (budget > 0 && eng.path.length) {
     const next = eng.path[0];
@@ -170,16 +174,19 @@ function updateMovement(dt) {
     face(dx, dy);
     if (dist <= budget + 1e-6) {
       eng.x = next.x; eng.y = next.y; eng.tile = { x: next.x, y: next.y };
-      eng.path.shift(); budget -= dist;
+      eng.path.shift(); budget -= dist; travelled += dist;
       state.player = { ...eng.tile };
       sfx.step();
       dirty = true;
       // A door could have closed or debris may block: re-check the route.
       if (eng.path.length && !passable(state, eng.path[0].x, eng.path[0].y)) eng.path = [];
     } else {
-      eng.x += dx / dist * budget; eng.y += dy / dist * budget; budget = 0;
+      eng.x += dx / dist * budget; eng.y += dy / dist * budget; travelled += budget; budget = 0;
     }
   }
+  eng.stride = (eng.stride + travelled * Math.PI * 1.55) % (Math.PI * 2);
+  eng.turn += (eng.facing - eng.turn) * (1 - Math.exp(-dt * 14));
+  eng.backBlend += (Number(eng.back) - eng.backBlend) * (1 - Math.exp(-dt * 16));
   if (!eng.path.length && eng.pending) {
     const target = eng.pending; eng.pending = null;
     if (isInteractive(state, target) && isAdjacent(eng.tile, targetPos(target, state))) startWork(target);
