@@ -6,6 +6,15 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Milestone 0.6: Something Followed You Home
+
+After your first upgrade, **mites** start crawling in through a hull breach in the Solar Gallery. They head through the station toward the egg in the Launch Bay.
+
+- **Turret pads** light up along their route. Tap one to build an **arc turret** (2 parts and 4 scrap), and tap it again later to **upgrade** it with 3 crystals for double damage and a faster recharge.
+- The egg has a **shield (⛨ 10)**. Each mite that reaches it knocks off a point. The shield only partly recovers between swarms (+2).
+- A swarm only counts as **repelled** if at most 2 mites get through. If the shield collapses, the mites steal some scrap and retreat.
+- Swarms arrive every 75 seconds, and only while you're on the station. Each one is bigger than the last, and repelling one pays scrap and a crystal.
+
 ## Milestone 0.5: The First Expedition
 
 After your second drone, the **Launch Bay** opens south of the Cargo Hold. Restore the **Survey Shuttle** to fly to asteroid KX-7, where the signal is coming from.
@@ -44,7 +53,7 @@ Progress saves automatically on the device. To reset, use **☰ → Restart stat
 | 0.3 | ✅ Multi-room station, power budget, recycler, fabricator, story intro and ending |
 | 0.4 | ✅ Maintenance drones, drifting junk, redesigned engineer |
 | 0.5 | ✅ Asteroid expedition, oxygen, crystals, research upgrades |
-| 0.6 | Tower defense prototype |
+| 0.6 | ✅ Tower defense: mite swarms, arc turrets, egg shield |
 | 0.7 | Alien egg hatching and companion abilities |
 
 ## Development

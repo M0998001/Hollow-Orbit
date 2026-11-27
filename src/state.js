@@ -1,10 +1,10 @@
 // Game state shape, saving and loading. No DOM access (storage is injected).
-import { SPAWN, DEBRIS, MACHINES, DOORS, UPGRADES } from './data.js';
+import { SPAWN, DEBRIS, MACHINES, DOORS, UPGRADES, EGG_SHIELD } from './data.js';
 import { passable, tileAt, roomAt, machineAt, FLOOR } from './map.js';
 
-export const SAVE_KEY = 'hollow-orbit-save-v5';
-export const STATE_VERSION = 5;
-const OLD_KEYS = ['hollow-orbit-save-v4', 'hollow-orbit-save-v3']; // older saves are upgraded in place
+export const SAVE_KEY = 'hollow-orbit-save-v6';
+export const STATE_VERSION = 6;
+const OLD_KEYS = ['hollow-orbit-save-v5', 'hollow-orbit-save-v4', 'hollow-orbit-save-v3']; // older saves are upgraded in place
 
 export function newState(now = Date.now()) {
   return {
@@ -16,6 +16,12 @@ export function newState(now = Date.now()) {
     scene: 'station',     // 'station' or 'asteroid'
     expedition: null,     // { o2, maxO2, mined: [node ids], haul } while on the asteroid
     stationPlayer: null,  // where the engineer stood before launching
+    turretLevels: {},     // pad id -> 2 once upgraded
+    swarmTimer: 0,        // seconds until the next swarm
+    swarmCount: 0,        // swarms started (sets difficulty)
+    swarmsCleared: 0,
+    eggShield: EGG_SHIELD,
+    swarm: null,          // the active swarm (runtime only; not saved)
     cleared: [],          // debris ids already salvaged
     doors: {},            // door id -> true once opened
     machines: {},         // machine id -> true once restored
@@ -42,7 +48,7 @@ const nonNegInt = (v, fallback = 0) => (Number.isFinite(v) && v >= 0 ? Math.floo
 /** Validates untrusted saved data and fills in anything missing. */
 export function sanitize(raw, now = Date.now()) {
   const s = newState(now);
-  if (!raw || typeof raw !== 'object' || ![3, 4, STATE_VERSION].includes(raw.version)) return s;
+  if (!raw || typeof raw !== 'object' || ![3, 4, 5, STATE_VERSION].includes(raw.version)) return s;
   s.scrap = nonNegInt(raw.scrap);
   s.parts = nonNegInt(raw.parts);
   s.crystals = nonNegInt(raw.crystals);
@@ -64,6 +70,15 @@ export function sanitize(raw, now = Date.now()) {
     s.craft.queue = nonNegInt(raw.craft.queue);
     s.craft.progress = Number.isFinite(raw.craft.progress) && raw.craft.progress >= 0 ? raw.craft.progress : 0;
   }
+  if (raw.turretLevels && typeof raw.turretLevels === 'object') {
+    for (const m of MACHINES) if (m.kind === 'pad' && raw.turretLevels[m.id] === 2) s.turretLevels[m.id] = 2;
+  }
+  s.swarmCount = Math.min(99, nonNegInt(raw.swarmCount));
+  s.swarmsCleared = Math.min(s.swarmCount, nonNegInt(raw.swarmsCleared));
+  s.eggShield = Math.min(EGG_SHIELD, Math.max(1, nonNegInt(raw.eggShield, EGG_SHIELD)));
+  // An interrupted swarm is abandoned; the next one arrives shortly after reopening.
+  s.swarmTimer = Math.min(Number.isFinite(raw.swarmTimer) && raw.swarmTimer > 0 ? raw.swarmTimer : 30, 75);
+  if (raw.swarm) s.swarmTimer = 30;
   s.droneCount = Math.min(3, nonNegInt(raw.droneCount));
   if (s.machines.dock) s.droneCount = Math.max(1, s.droneCount);
   s.driftTimer = Number.isFinite(raw.driftTimer) && raw.driftTimer >= 0 ? raw.driftTimer : 0;
@@ -103,7 +118,7 @@ export function load(storage, now = Date.now()) {
 
 export function save(storage, state, now = Date.now()) {
   state.savedAt = now;
-  try { storage && storage.setItem(SAVE_KEY, JSON.stringify({ ...state, drones: undefined })); } catch (_) { /* private mode etc. */ }
+  try { storage && storage.setItem(SAVE_KEY, JSON.stringify({ ...state, drones: undefined, swarm: state.swarm ? true : null })); } catch (_) { /* private mode etc. */ }
 }
 
 export function clear(storage) {

@@ -20,6 +20,7 @@ An isometric, browser-based space-station restoration game. The target device is
 - When you change the save shape, bump `STATE_VERSION`/`SAVE_KEY` in `state.js`, add the old key to `OLD_KEYS` so players keep their progress, and keep `sanitize()` defensive.
 - Debris comes from two sources: fixed `DEBRIS` in data.js and `state.spawned` (drifted junk). Always use `liveDebris(state)` / `targetPos(target, state)`, never `DEBRIS` directly.
 - There are two scenes: `state.scene` is `'station'` or `'asteroid'`. `passable`/`findPath` follow the current scene. When an interaction changes the scene, `main.js` must call `syncScene()` before anything is saved.
+- Machines with a `requires` flag (turret pads) don't exist until that flag is set. Check `machineActive(state, m)` before drawing, picking or blocking with one.
 - Bump the `?v=` query strings in `index.html` with each release, so iOS doesn't serve stale files.
 
 ## File map
@@ -28,7 +29,7 @@ An isometric, browser-based space-station restoration game. The target device is
 | `src/data.js` | Map layout, rooms, doors, machines, debris, tuning numbers, objectives |
 | `src/map.js` | Station grid and asteroid grid (`AST`), scene-aware passability, BFS pathfinding |
 | `src/state.js` | State shape, save/load/validation (localStorage) |
-| `src/systems.js` | Rules: interactions, power, production, doors, drifting junk, drones, objectives, inspector text |
+| `src/systems.js` | Rules: interactions, power, production, doors, drifting junk, drones, expeditions, swarms and turrets, objectives, inspector text |
 | `src/render.js` | Canvas isometric renderer, lighting, effects, tap hit-testing |
 | `src/ui.js` | HUD: resources, objective card, inspector, toasts, menus |
 | `src/audio.js` | Synthesized sound effects (Web Audio) |

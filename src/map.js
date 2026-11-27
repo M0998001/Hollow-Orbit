@@ -26,6 +26,14 @@ export function tileAt(x, y) { return inBounds(x, y) ? tiles[idx(x, y)] : VOID; 
 export function roomAt(x, y) { return inBounds(x, y) ? roomIds[idx(x, y)] : null; }
 export function doorAt(x, y) { return DOORS.find(d => d.x === x && d.y === y) || null; }
 export function machineAt(x, y) { return MACHINES.find(m => m.x === x && m.y === y) || null; }
+/** Machines with `requires` only exist once that flag is set (e.g. turret pads). */
+export const machineActive = (state, m) => !m.requires || Boolean(state.flags && state.flags[m.requires]);
+
+/** The route mites crawl: walls, closed doors and machines block them; debris doesn't. */
+export function mitePath(state, from, to) {
+  const crawlable = { ...state, cleared: DEBRIS.map(d => d.id), spawned: [], scene: 'station' };
+  return findPath(crawlable, from, to);
+}
 /** Static debris that hasn't been cleared, plus junk that has drifted in. */
 export function liveDebris(state) {
   const fixed = DEBRIS.filter(d => !state.cleared.includes(d.id));
@@ -75,7 +83,7 @@ export function astObjectAt(state, x, y) {
 export function passable(state, x, y) {
   if (state.scene === 'asteroid') return astTileAt(x, y) === FLOOR && !astObjectAt(state, x, y);
   const t = tileAt(x, y);
-  if (t === FLOOR) return !machineAt(x, y) && !debrisAt(x, y, state);
+  if (t === FLOOR) { const m = machineAt(x, y); return !(m && machineActive(state, m)) && !debrisAt(x, y, state); }
   if (t === DOOR) return isDoorOpen(state, doorAt(x, y));
   return false;
 }

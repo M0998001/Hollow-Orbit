@@ -6,8 +6,8 @@ import {
   interact, tick, syncDoors, objectiveTarget, currentObjective, powerCap, powerFree,
   targetPos, applyOffline, describe, workTime, findDriftSpot, maxOxygen,
 } from '../src/systems.js';
-import { pathToAdjacent, findPath, passable, liveDebris, AST } from '../src/map.js';
-import { DEBRIS, MACHINES, DOORS, SPAWN, RECYCLE_INTERVAL, HOPPER_CAP, DRIFT_MAX, DRIFT_INTERVAL } from '../src/data.js';
+import { pathToAdjacent, findPath, passable, liveDebris, AST, mitePath } from '../src/map.js';
+import { DEBRIS, MACHINES, DOORS, SPAWN, RECYCLE_INTERVAL, HOPPER_CAP, DRIFT_MAX, DRIFT_INTERVAL, BREACH, EGG_SPOT } from '../src/data.js';
 
 const memoryStorage = () => {
   const m = new Map();
@@ -15,7 +15,7 @@ const memoryStorage = () => {
 };
 
 /** Plays the game the way the guidance beacon suggests. Returns stats. */
-function autoplay(s, maxSteps = 500) {
+function autoplay(s, maxSteps = 1500) {
   let seconds = 0, steps = 0;
   const advance = dt => { seconds += dt; tick(s, dt); syncDoors(s); };
   syncDoors(s);
@@ -59,10 +59,12 @@ test('the full milestone can be completed by following the guidance beacon', () 
   assert.ok(s.flags.egg, 'recovered the egg');
   assert.equal(s.scene, 'station');
   assert.ok(Object.keys(s.upgrades).length >= 1, 'installed an upgrade');
+  assert.ok(s.swarmsCleared >= 3, 'survived three swarms');
+  console.log(`autoplay: ${seconds.toFixed(0)}s, ${steps} steps, swarms ${s.swarmCount}, cleared ${s.swarmsCleared}, turrets ${Object.keys(s.machines).filter(k => k.startsWith('p')).length}`);
   assert.equal(powerCap(s), 7);
   assert.ok(powerFree(s) >= 0);
   // A sanity check on pacing: the run should take a few minutes, not seconds or hours.
-  assert.ok(seconds > 120 && seconds < 2400, `took ${seconds.toFixed(0)}s over ${steps} steps`);
+  assert.ok(seconds > 120 && seconds < 3600, `took ${seconds.toFixed(0)}s over ${steps} steps`);
 });
 
 test('the reactor cannot be repaired without scrap, and power opens the workshop', () => {
@@ -280,4 +282,35 @@ test('upgrades are bought in order and change the tuning', () => {
   assert.equal(s.crystals, 10);
   assert.equal(interact(s, { type: 'machine', id: 'lab' }).ok, true);
   assert.equal(s.crystals, 2);
+});
+
+test('mites have a route from the breach to the egg with every pad built', () => {
+  const s = newState();
+  for (const d of DOORS) s.doors[d.id] = true;
+  s.flags.mites = true;
+  for (const m of MACHINES) if (m.kind === 'pad') s.machines[m.id] = true;
+  assert.ok(mitePath(s, BREACH, EGG_SPOT));
+  for (const m of MACHINES) assert.ok(pathToAdjacent(s, SPAWN, m), `${m.id} reachable with pads built`);
+});
+
+test('turrets kill mites; an undefended egg loses its shield and some scrap', () => {
+  const s = newState();
+  for (const d of DOORS) s.doors[d.id] = true;
+  s.flags.mites = true; s.swarmTimer = 0; s.scrap = 30;
+  // Three undefended swarms (3 + 5 + 7 mites) must break a 10-point shield at least once.
+  let failed = false;
+  for (let i = 0; i < 6000 && s.swarmCount < 4; i++) {
+    const before = s.scrap;
+    for (const e of tick(s, 0.1)) if (e.type === 'toast' && /collapsed/.test(e.message)) failed = s.scrap < before || before === 0;
+    if (!s.swarm) s.swarmTimer = Math.min(s.swarmTimer, 1);
+  }
+  assert.ok(failed, 'an undefended egg eventually loses its shield, and mites carry off scrap');
+  assert.equal(s.swarmsCleared, 0, 'swarms that reach the egg are not counted as repelled');
+  const before = s.swarmsCleared, started = s.swarmCount;
+  for (const m of MACHINES) if (m.kind === 'pad') { s.machines[m.id] = true; s.turretLevels[m.id] = 2; }
+  while (s.swarm) tick(s, 0.1);
+  s.swarmTimer = 0;
+  const cleared = s.swarmsCleared;
+  for (let i = 0; i < 3000 && (s.swarmCount === started || s.swarm); i++) tick(s, 0.1);
+  assert.ok(before >= 0 && s.swarmsCleared === cleared + 1, 'a fully defended swarm is repelled');
 });

@@ -6,8 +6,10 @@ import {
   OFFLINE_CAP_SECONDS, WORK_TIME, MAP_W, MAP_H,
   MAX_DRONES, DRONE_COST, DRONE_SPEED, DRONE_WORK, DRONE_HOPPER_MIN, DRIFT_INTERVAL, DRIFT_MAX,
   UPGRADES, BASE_OXYGEN, LOW_OXYGEN,
+  BREACH, EGG_SPOT, EGG_SHIELD, FIRST_SWARM_DELAY, SWARM_INTERVAL, MITE_SPEED, MITE_SPAWN_GAP,
+  TURRET_RANGE, TURRET_STATS, TURRET_UPGRADE_COST, swarmSize, miteHp,
 } from './data.js';
-import { isDoorOpen, liveDebris, findDebris, passable, roomAt, AST } from './map.js';
+import { isDoorOpen, liveDebris, findDebris, passable, roomAt, AST, machineActive, mitePath } from './map.js';
 
 export const machineById = id => MACHINES.find(m => m.id === id);
 export const debrisById = (id, s) => findDebris(s, id);
@@ -70,7 +72,7 @@ export function targetPos(target, s) {
 export function isInteractive(s, target) {
   if (!target) return false;
   if (target.type === 'debris') return liveDebris(s).some(d => d.id === target.id);
-  if (target.type === 'machine') return Boolean(machineById(target.id));
+  if (target.type === 'machine') { const m = machineById(target.id); return Boolean(m) && machineActive(s, m) && s.scene === 'station'; }
   if (target.type === 'door') { const d = doorById(target.id); return Boolean(d) && !isDoorOpen(s, d); }
   if (target.type === 'node') return s.scene === 'asteroid' && Boolean(astNode(target.id)) && !s.expedition.mined.includes(target.id);
   if (target.type === 'egg' || target.type === 'pod') return s.scene === 'asteroid';
@@ -93,6 +95,7 @@ export function workTime(s, target) {
   if (m.kind === 'fabricator') return canAfford(s, CRAFT_COST) && s.craft.queue < CRAFT_QUEUE_MAX ? WORK_TIME.craft : WORK_TIME.info;
   if (m.kind === 'dock') return canAfford(s, DRONE_COST) && s.droneCount < MAX_DRONES ? WORK_TIME.restore : WORK_TIME.info;
   if (m.kind === 'shuttle') return 0.6;
+  if (m.kind === 'pad') return (s.turretLevels[m.id] || 1) < 2 && canAfford(s, TURRET_UPGRADE_COST) ? 1.0 : WORK_TIME.info;
   if (m.kind === 'lab') { const u = nextUpgrade(s); return u && canAfford(s, u.cost) ? 0.8 : WORK_TIME.info; }
   return WORK_TIME.info;
 }
@@ -183,6 +186,7 @@ export function interact(s, target) {
       solar: 'Solar wings deployed. +3 power, and the Comms Deck pressure lock has released.',
       comms: 'Long-range array online... a signal is coming in.',
       dock: 'The first drone lifts off its cradle and gets to work.',
+      pad: 'Arc turret online. It will zap any mite that comes within range.',
     };
     if (m.id === 'comms') events.push({ type: 'complete', at });
     return { ok: true, message: messages[m.id] || `${m.name} restored.`, events };
@@ -194,6 +198,14 @@ export function interact(s, target) {
     s.scrap += amount; s.hopper = 0;
     events.push({ type: 'gain', res: 'scrap', amount, at });
     return { ok: true, message: `Collected ${amount} scrap from the recycler.`, events };
+  }
+  if (m.kind === 'pad') {
+    if ((s.turretLevels[m.id] || 1) >= 2) return { ok: true, message: 'This turret is fully upgraded.', events };
+    if (!canAfford(s, TURRET_UPGRADE_COST)) { events.push({ type: 'error', at }); return { ok: false, message: `Upgrading needs ${missingText(s, TURRET_UPGRADE_COST)} more.`, events }; }
+    pay(s, TURRET_UPGRADE_COST);
+    s.turretLevels[m.id] = 2;
+    events.push({ type: 'restore', id: m.id, at });
+    return { ok: true, message: 'Turret upgraded: double damage and a faster recharge.', events };
   }
   if (m.kind === 'shuttle') {
     if (s.scene !== 'station') return { ok: false, message: '', events };
@@ -236,7 +248,7 @@ export function interact(s, target) {
 export function tick(s, dt, { offline = false } = {}) {
   const events = [];
   drift(s, dt, events);
-  if (!offline) updateDrones(s, dt, events);
+  if (!offline) { updateDrones(s, dt, events); updateSwarm(s, dt, events); }
   if (s.scene === 'asteroid' && s.expedition && !offline) {
     s.expedition.o2 -= dt;
     if (s.expedition.o2 <= 0) returnToStation(s, true, events);
@@ -278,6 +290,11 @@ export function applyOffline(s, now = Date.now()) {
 export function syncDoors(s) {
   const events = [];
   if (s.droneCount >= 2) s.flags.fleet = true;
+  if (!s.flags.mites && s.flags.egg && Object.keys(s.upgrades || {}).length && s.scene === 'station') {
+    s.flags.mites = true;
+    s.swarmTimer = FIRST_SWARM_DELAY;
+    events.push({ type: 'toast', message: 'Something is skittering in the vents... Mites followed the shuttle home! Turret pads are coming online.', error: true });
+  }
   for (const door of DOORS) {
     if (isDoorOpen(s, door)) continue;
     const { lock } = door;
@@ -312,6 +329,8 @@ const DONE = {
   shuttle: s => isRestored(s, 'shuttle'),
   expedition: s => Boolean(s.flags.egg) && s.scene === 'station',
   research: s => Object.keys(s.upgrades || {}).length > 0,
+  defense: s => turretsBuilt(s) >= 2,
+  swarms: s => s.swarmsCleared >= 3,
   done: () => false,
 };
 
@@ -339,6 +358,8 @@ export function objectiveProgress(s) {
     case 'fleet': return need({ parts: 2, scrap: 4 });
     case 'shuttle': return need({ parts: 4, scrap: 10 });
     case 'expedition': return s.scene === 'asteroid' ? `O₂ ${Math.ceil(s.expedition.o2)}s · ${s.flags.egg ? 'return to the pod' : 'find the signal'}` : 'Launch from the Survey Shuttle';
+    case 'defense': return `${Math.min(2, turretsBuilt(s))}/2 turrets · ${need({ parts: 2, scrap: 4 })}`;
+    case 'swarms': return `${s.swarmsCleared}/3 swarms · ${swarmStatus(s)}`;
     case 'research': return isRestored(s, 'lab') ? need(nextUpgrade(s)?.cost || {}) : need({ scrap: 6 });
     default: return 'Station stable';
   }
@@ -397,6 +418,15 @@ export function objectiveTarget(s, from = s.player) {
     case 'fleet': return getParts(2, 4) || (s.scrap >= 4 ? machine('dock') : scrapSource(s, from));
     case 'shuttle': return getParts(4, 10) || (s.scrap >= 10 ? machine('shuttle') : scrapSource(s, from));
     case 'expedition': return machine('shuttle');
+    case 'defense':
+    case 'swarms': {
+      const pads = MACHINES.filter(m => m.kind === 'pad' && machineActive(s, m));
+      const empty = pads.find(p => !isRestored(s, p.id));
+      if (empty) return canAfford(s, empty.cost) ? machine(empty.id) : (getParts(2, 4) || scrapSource(s, from));
+      const weak = pads.find(p => (s.turretLevels[p.id] || 1) < 2);
+      if (weak && canAfford(s, TURRET_UPGRADE_COST)) return machine(weak.id);
+      return weak ? machine('shuttle') : scrapSource(s, from);
+    }
     case 'research': {
       if (!isRestored(s, 'lab')) return s.scrap >= 6 ? machine('lab') : scrapSource(s, from);
       const u = nextUpgrade(s);
@@ -457,6 +487,10 @@ export function describe(s, target) {
     };
   }
   const base = { kind: 'SYSTEM', title: m.name, desc: m.doneDesc };
+  if (m.kind === 'pad') {
+    const lvl = s.turretLevels[m.id] || 1;
+    return { ...base, meta: `ARC TURRET · LEVEL ${lvl}`, action: lvl < 2 ? `Upgrade turret (${costText(TURRET_UPGRADE_COST)})` : null, enabled: canAfford(s, TURRET_UPGRADE_COST) };
+  }
   if (m.kind === 'shuttle') {
     return { ...base, meta: `OXYGEN · ${Math.round(maxOxygen(s))}s · CRYSTALS · ${s.crystals}`, action: 'Launch expedition', enabled: true };
   }
@@ -621,4 +655,100 @@ export function returnToStation(s, emergency, events = []) {
     : `Back aboard with ${kept} crystal${kept === 1 ? '' : 's'}.${egg}`;
   if (emergency) events.push({ type: 'toast', message, error: true });
   return { ok: true, message, events, emergency };
+}
+
+// ---------- Swarms and turrets ----------
+
+export const turretsBuilt = s => MACHINES.filter(m => m.kind === 'pad' && isRestored(s, m.id)).length;
+
+export function swarmStatus(s) {
+  if (s.swarm) return `${s.swarm.mites.length + s.swarm.spawnLeft} mites · shield ${s.eggShield}/${EGG_SHIELD}`;
+  if (s.scene !== 'station') return 'paused while you\'re away';
+  return `next swarm in ${Math.ceil(s.swarmTimer)}s`;
+}
+
+/** Where a mite is, in fractional tile coordinates, given how far it has crawled along its path. */
+export function mitePos(swarm, mite) {
+  const p = swarm.path, i = Math.min(p.length - 1, Math.floor(mite.d)), j = Math.min(p.length - 1, i + 1), f = mite.d - i;
+  return { x: p[i].x + (p[j].x - p[i].x) * f, y: p[i].y + (p[j].y - p[i].y) * f };
+}
+
+function startSwarm(s, events) {
+  const path = mitePath(s, BREACH, EGG_SPOT);
+  if (!path) { s.swarmTimer = 10; return; } // the route is blocked; try again shortly
+  const n = s.swarmCount;
+  s.swarm = { path, spawnLeft: swarmSize(n), spawnTimer: 0, mites: [], cool: {}, hp: miteHp(n), nextId: 1, leaks: 0 };
+  s.swarmCount += 1;
+  events.push({ type: 'swarm', at: { ...BREACH } });
+  events.push({ type: 'toast', message: `Swarm ${s.swarmCount} incoming! ${swarmSize(n)} mites are crawling out of the Solar Gallery breach.`, error: true });
+}
+
+function endSwarm(s, won, events) {
+  s.swarm = null;
+  s.swarmTimer = SWARM_INTERVAL;
+  if (won === 'held') {
+    events.push({ type: 'toast', message: `Too many mites reached the egg. The shield held at ${s.eggShield}/${EGG_SHIELD}, but this swarm doesn't count as repelled. More turrets!`, error: true });
+  } else if (won) {
+    s.swarmsCleared += 1;
+    s.eggShield = Math.min(EGG_SHIELD, s.eggShield + 2); // the shield only partly recovers between swarms
+    const scrap = 4 + s.swarmsCleared, crystals = 1;
+    s.scrap += scrap; s.crystals += crystals;
+    events.push({ type: 'toast', message: `Swarm repelled! The egg is safe. Salvaged ${scrap} scrap and ${crystals} crystal from the remains.` });
+    events.push({ type: 'gain', res: 'scrap', amount: scrap, at: { ...EGG_SPOT } });
+  } else {
+    const lost = Math.min(s.scrap, 10);
+    s.scrap -= lost;
+    s.eggShield = EGG_SHIELD;
+    events.push({ type: 'toast', message: `The egg's shield collapsed! The mites carried off ${lost} scrap and retreated. Build or upgrade more turrets before the next swarm.`, error: true });
+  }
+}
+
+function updateSwarm(s, dt, events) {
+  if (!s.flags.mites || s.scene !== 'station') return;
+  if (!s.swarm) {
+    s.swarmTimer -= dt;
+    if (s.swarmTimer <= 0) startSwarm(s, events);
+    return;
+  }
+  const w = s.swarm;
+  // Spawn
+  if (w.spawnLeft > 0) {
+    w.spawnTimer -= dt;
+    if (w.spawnTimer <= 0) { w.mites.push({ id: w.nextId++, d: 0, hp: w.hp, max: w.hp }); w.spawnLeft -= 1; w.spawnTimer = MITE_SPAWN_GAP; }
+  }
+  // Crawl
+  const end = w.path.length - 1;
+  for (const m of w.mites) m.d += MITE_SPEED * dt;
+  for (const m of w.mites.filter(x => x.d >= end)) {
+    m.dead = true;
+    s.eggShield -= 1;
+    w.leaks += 1;
+    events.push({ type: 'eggHit', at: { ...EGG_SPOT } });
+  }
+  // Turrets
+  for (const pad of MACHINES) {
+    if (pad.kind !== 'pad' || !isRestored(s, pad.id)) continue;
+    const stats = TURRET_STATS[s.turretLevels[pad.id] || 1];
+    w.cool[pad.id] = (w.cool[pad.id] || 0) - dt;
+    if (w.cool[pad.id] > 0) continue;
+    let best = null;
+    for (const m of w.mites) {
+      if (m.dead) continue;
+      const p = mitePos(w, m);
+      if (Math.hypot(p.x - pad.x, p.y - pad.y) <= TURRET_RANGE && (!best || m.d > best.d)) best = m; // target the leader
+    }
+    if (!best) continue;
+    w.cool[pad.id] = stats.cooldown;
+    best.hp -= stats.damage;
+    const at = mitePos(w, best);
+    events.push({ type: 'zap', from: { x: pad.x, y: pad.y }, to: at, pad: pad.id });
+    if (best.hp <= 0) {
+      best.dead = true;
+      s.scrap += 1;
+      events.push({ type: 'gain', res: 'scrap', amount: 1, at, mite: true });
+    }
+  }
+  w.mites = w.mites.filter(m => !m.dead);
+  if (s.eggShield <= 0) endSwarm(s, false, events);
+  else if (w.spawnLeft === 0 && w.mites.length === 0) endSwarm(s, w.leaks <= 2 ? true : 'held', events);
 }

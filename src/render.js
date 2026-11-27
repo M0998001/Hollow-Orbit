@@ -1,7 +1,7 @@
 // Canvas renderer: isometric station, lighting, effects and hit testing.
-import { MAP_W, MAP_H, ROOMS, DOORS, MACHINES, HOPPER_CAP, CRAFT_TIME } from './data.js';
-import { tileAt, roomAt, doorAt, isDoorOpen, liveDebris, FLOOR, WALL, DOOR, AST, AST_W, AST_H, astTileAt } from './map.js';
-import { isRestored, roomLit, roomAccessible, powerCap, targetPos, hopperCap } from './systems.js';
+import { MAP_W, MAP_H, ROOMS, DOORS, MACHINES, CRAFT_TIME, BREACH, EGG_SPOT, EGG_SHIELD } from './data.js';
+import { tileAt, roomAt, doorAt, isDoorOpen, liveDebris, FLOOR, WALL, DOOR, AST, AST_W, AST_H, astTileAt, machineActive } from './map.js';
+import { isRestored, roomLit, roomAccessible, powerCap, targetPos, hopperCap, mitePos } from './systems.js';
 
 export const TW = 64, TH = 32;
 const WALL_H = 26, SHORT_WALL_H = 7;
@@ -34,7 +34,8 @@ export function createRenderer(canvas) {
   const known = Object.fromEntries(ROOMS.map(r => [r.id, 0]));
   let darkness = 1;
   const doorAnim = {}; // door id -> 0 (closed) .. 1 (open)
-  let particles = [], floaters = [], rings = [];
+  let particles = [], floaters = [], rings = [], zaps = [];
+  let eggFlash = 0;
   let shake = 0;
   const stars = Array.from({ length: 160 }, (_, i) => ({
     x: (i * 7919) % 2000, y: (i * 104729) % 2000, s: i % 9 === 0 ? 1.6 : i % 3 === 0 ? 1.1 : 0.7, p: (i * 13) % 7,
@@ -583,6 +584,8 @@ export function createRenderer(canvas) {
   }
   function ring(pos, color = '#7fffe0') { const p = project(pos.x, pos.y); rings.push({ x: p.x, y: p.y, t: 0, color }); }
   function addShake(a) { shake = Math.max(shake, a); }
+  function zap(from, to) { zaps.push({ from, to, t: 0 }); }
+  function hitEgg() { eggFlash = 0.4; }
 
   function updateEffects(dt) {
     for (const p of particles) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 220 * dt; }
@@ -590,10 +593,27 @@ export function createRenderer(canvas) {
     for (const f of floaters) f.t += dt;
     floaters = floaters.filter(f => f.t < 2.2);
     for (const r of rings) r.t += dt;
+    for (const z of zaps) z.t += dt;
+    zaps = zaps.filter(z => z.t < 0.16);
+    eggFlash = Math.max(0, eggFlash - dt);
     rings = rings.filter(r => r.t < 0.9);
     shake = Math.max(0, shake - dt * 30);
   }
   function drawEffects() {
+    for (const z of zaps) {
+      const a = project(z.from.x, z.from.y), b = project(z.to.x, z.to.y);
+      const x1 = a.x, y1 = a.y - 34, x2 = b.x, y2 = b.y - 6;
+      ctx.globalAlpha = 1 - z.t / 0.16;
+      glow('#7ff3ff', 12, () => {
+        ctx.beginPath(); ctx.moveTo(x1, y1);
+        for (let i = 1; i < 6; i++) {
+          const k = i / 6;
+          ctx.lineTo(x1 + (x2 - x1) * k + (Math.random() - 0.5) * 10, y1 + (y2 - y1) * k + (Math.random() - 0.5) * 10);
+        }
+        ctx.lineTo(x2, y2); ctx.strokeStyle = '#dcffff'; ctx.lineWidth = 2; ctx.stroke();
+      });
+    }
+    ctx.globalAlpha = 1;
     for (const r of rings) {
       ctx.globalAlpha = 1 - r.t / 0.9;
       ellipse(r.x, r.y, 10 + r.t * 90, 5 + r.t * 45, null, r.color, 2.5);
@@ -659,6 +679,7 @@ export function createRenderer(canvas) {
     ctx.setTransform(zoom, 0, 0, zoom, a.x - cam.x * zoom + sx * dpr, a.y - cam.y * zoom + sy * dpr);
 
     drawFloor(state, t);
+    if (state.flags.mites) drawBreach(t, Boolean(state.swarm));
     if (f.selection) drawSelection(f.selection, t, state);
     drawRoute(eng, t);
 
@@ -671,11 +692,15 @@ export function createRenderer(canvas) {
     }
     for (const d of liveDebris(state)) list.push({ d: d.x + d.y, fn: () => drawDebris(d, t) });
     (state.drones || []).forEach((dr, i) => list.push({ d: dr.x + dr.y + 0.6, fn: () => drawDrone(dr, t, i) }));
-    const drawers = { reactor: () => drawReactor(state, t), recycler: m => drawRecycler(state, m, t), fabricator: m => drawFabricator(state, m, t), locker: m => drawLocker(state, m, t), solar: m => drawSolarConsole(state, m, t), comms: m => drawComms(state, m, t), dock: m => drawDock(state, m, t), shuttle: m => drawShuttle(state, m, t), lab: m => drawLab(state, m, t) };
-    for (const m of MACHINES) list.push({ d: m.x + m.y, fn: () => drawers[m.kind](m) });
+    const drawers = { reactor: () => drawReactor(state, t), recycler: m => drawRecycler(state, m, t), fabricator: m => drawFabricator(state, m, t), locker: m => drawLocker(state, m, t), solar: m => drawSolarConsole(state, m, t), comms: m => drawComms(state, m, t), dock: m => drawDock(state, m, t), shuttle: m => drawShuttle(state, m, t), lab: m => drawLab(state, m, t), pad: m => drawPad(state, m, t) };
+    for (const m of MACHINES) if (machineActive(state, m)) list.push({ d: m.x + m.y, fn: () => drawers[m.kind](m) });
+    if (state.swarm) for (const mite of state.swarm.mites) {
+      const mp = mitePos(state.swarm, mite);
+      list.push({ d: mp.x + mp.y + 0.03, fn: () => drawMite(mp, mite, t) });
+    }
     list.push({ d: 27, fn: () => drawSolarPanels(state, t) });
     if (!isRestored(state, 'dock')) list.push({ d: 23.5, fn: () => drawDormantDrones(t) });
-    if (state.flags.egg) list.push({ d: 21, fn: () => drawEgg(project(5, 16), t, true) });
+    if (state.flags.egg) list.push({ d: 21, fn: () => { drawEgg(project(EGG_SPOT.x, EGG_SPOT.y), t, true); if (state.flags.mites) drawShield(state, t); } });
     list.push({ d: eng.x + eng.y + 0.05, fn: () => drawEngineer(eng, t) });
     list.sort((p, q) => p.d - q.d);
     for (const item of list) item.fn();
@@ -712,7 +737,7 @@ export function createRenderer(canvas) {
       test(AST.pod, { type: 'pod', id: 'pod' }, 56, 30);
     } else {
     for (const d of liveDebris(state)) test(d, { type: 'debris', id: d.id }, d.big ? 40 : 30);
-    for (const m of MACHINES) test(m, { type: 'machine', id: m.id }, m.kind === 'comms' ? 64 : 52);
+    for (const m of MACHINES) if (machineActive(state, m)) test(m, { type: 'machine', id: m.id }, m.kind === 'comms' ? 64 : m.kind === 'pad' ? 44 : 52);
     for (const d of DOORS) if (!isDoorOpen(state, d)) test(d, { type: 'door', id: d.id }, 34, 30);
     }
     if (candidates.length) {
@@ -754,6 +779,67 @@ export function createRenderer(canvas) {
     poly([[p.x + 2, p.y - 20], [p.x + 16, p.y - 27], [p.x + 16, p.y - 41], [p.x + 2, p.y - 34]], on ? '#2a4f8a' : '#2f2a3c', '#0009');
     if (on && state.crystals > 0) glow('#c08bff', 12, () => drawCrystal(p.x - 8, p.y - 18, 0.45, '#b98cff'));
     statusLight(p.x - 12, p.y - 10, on, t);
+  }
+
+  // ---------- Defense ----------
+  function drawPad(state, m, t) {
+    const p = project(m.x, m.y);
+    const built = isRestored(state, m.id);
+    if (!built) {
+      const pulse = 0.5 + 0.5 * Math.sin(t * 0.005 + m.x);
+      diamond(p.x, p.y, TW * 0.8, TH * 0.8, '#2a2a1a', '#ffcf6e', 1.5);
+      ctx.globalAlpha = 0.3 + pulse * 0.5;
+      diamond(p.x, p.y, TW * 0.55, TH * 0.55, null, '#ffcf6e', 1.2);
+      ctx.globalAlpha = 1;
+      return;
+    }
+    const lvl = state.turretLevels[m.id] || 1;
+    ellipse(p.x, p.y + 3, 20, 9, '#03081299');
+    box(p.x, p.y, 34, 10, '#4c6075', '#2b394b', '#222e3e', '#0007');
+    line(p.x, p.y - 10, p.x, p.y - 24, '#8ea6ba', 5);
+    // Head: a coil that glows while charging
+    const g = ctx.createRadialGradient(p.x, p.y - 32, 1, p.x, p.y - 32, 11);
+    g.addColorStop(0, lvl > 1 ? '#fff6c8' : '#e8ffff'); g.addColorStop(1, lvl > 1 ? '#c98a2a' : '#2a8a9a');
+    glow(lvl > 1 ? '#ffd58a' : '#7ff3ff', 10 + 4 * Math.sin(t * 0.01), () => ellipse(p.x, p.y - 32, 8, 8, g, '#1b2738', 1.2));
+    for (let i = -1; i <= 1; i++) ellipse(p.x, p.y - 32 + i * 4, 9.5, 2, null, '#1b2738aa', 1);
+    if (lvl > 1) { ellipse(p.x - 11, p.y - 14, 2, 2, '#ffd58a'); ellipse(p.x + 11, p.y - 14, 2, 2, '#ffd58a'); }
+  }
+  function drawMite(pos, mite, t) {
+    const q = project(pos.x, pos.y);
+    ctx.save(); ctx.translate(q.x, q.y); ctx.scale(1.3, 1.3);
+    const p = { x: 0, y: 0 };
+    const wob = Math.sin(t * 0.03 + mite.id) * 1.5;
+    ellipse(p.x, p.y + 2, 9, 4, '#0007');
+    for (let i = -1; i <= 1; i++) {
+      line(p.x - 4, p.y - 4 + i * 2, p.x - 10, p.y + i * 3 + wob * (i % 2 ? 1 : -1), '#2a1638', 1.6);
+      line(p.x + 4, p.y - 4 + i * 2, p.x + 10, p.y + i * 3 - wob * (i % 2 ? 1 : -1), '#2a1638', 1.6);
+    }
+    ellipse(p.x, p.y - 5, 7.5, 5.5, '#4a2a62', '#1a0d24', 1.2);
+    ellipse(p.x - 1.5, p.y - 7, 3, 1.6, '#7a4aa2');
+    glow('#ff4d6d', 6, () => { ellipse(p.x - 3, p.y - 3, 1.3, 1.3, '#ff6b88'); ellipse(p.x + 3, p.y - 3, 1.3, 1.3, '#ff6b88'); });
+    if (mite.hp < mite.max) {
+      ctx.fillStyle = '#000a'; ctx.fillRect(p.x - 8, p.y - 16, 16, 3);
+      ctx.fillStyle = '#ff6b88'; ctx.fillRect(p.x - 8, p.y - 16, 16 * mite.hp / mite.max, 3);
+    }
+    ctx.restore();
+  }
+  function drawBreach(t, active) {
+    const p = project(BREACH.x, BREACH.y);
+    const pulse = 0.5 + 0.5 * Math.sin(t * (active ? 0.012 : 0.004));
+    const g = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, 34);
+    g.addColorStop(0, `rgba(160,80,255,${0.35 + pulse * 0.3})`); g.addColorStop(1, 'rgba(160,80,255,0)');
+    ctx.fillStyle = g; ctx.fillRect(p.x - 40, p.y - 30, 80, 60);
+    ellipse(p.x, p.y, 16, 7, '#05020a', '#8a4ad0', 1.4);
+    for (const [dx, dy] of [[-22, -4], [20, -6], [-14, 9], [16, 8]]) line(p.x, p.y, p.x + dx, p.y + dy, '#8a4ad099', 1.2);
+  }
+  function drawShield(state, t) {
+    const p = project(EGG_SPOT.x, EGG_SPOT.y);
+    const k = state.eggShield / EGG_SHIELD;
+    const hit = eggFlash > 0;
+    ctx.globalAlpha = 0.25 + 0.35 * k + (hit ? 0.4 : 0);
+    ellipse(p.x, p.y - 14, 26, 30, hit ? '#ff4d6d33' : '#7ff3ff14', hit ? '#ff6b88' : '#9ff7ff', 1.6 + (hit ? 1 : 0));
+    ctx.globalAlpha = 1;
+    if (state.swarm || k < 1) badge(p.x, p.y - 54, `⛨ ${state.eggShield}/${EGG_SHIELD}`, k > 0.4 ? '#9ff7ff' : '#ff8f8b');
   }
 
   // ---------- Asteroid ----------
@@ -846,5 +932,5 @@ export function createRenderer(canvas) {
     return { x: r.left + s.x / dpr, y: r.top + s.y / dpr };
   }
 
-  return { resize, draw, pick, toClient, snap: () => { cam.ready = false; }, fx: { burst, floater, ring, spark, addShake } };
+  return { resize, draw, pick, toClient, snap: () => { cam.ready = false; }, fx: { burst, floater, ring, spark, addShake, zap, hitEgg } };
 }

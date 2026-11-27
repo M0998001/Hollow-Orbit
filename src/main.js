@@ -209,6 +209,7 @@ function handleEvents(events) {
   for (const e of events) {
     switch (e.type) {
       case 'gain':
+        if (e.mite) { renderer.fx.burst(e.at, '#b080ff', 12); renderer.fx.floater(e.at, '+1 ⬡', '#ffd58a'); break; }
         if (e.drone) { renderer.fx.floater(e.at, `+${e.amount} ⬡`, '#ffd58a'); sfx.drone(); break; }
         {
           const look = { parts: ['⚙︎', '#a9d4ff'], crystals: ['✦', '#c9a0ff'], scrap: ['⬡', '#ffd58a'] }[e.res] || ['', '#fff'];
@@ -234,6 +235,9 @@ function handleEvents(events) {
       case 'toast': setTimeout(() => ui.toast(e.message, e.error ? 'error' : 'good'), 300); break;
       case 'egg': renderer.fx.ring(e.at, '#c9a0ff'); renderer.fx.burst(e.at, '#d7b8ff', 30); renderer.fx.addShake(4); sfx.complete(); break;
       case 'scene': sfx.door(); renderer.fx.addShake(5); break;
+      case 'zap': renderer.fx.zap(e.from, e.to); sfx.zap(); break;
+      case 'eggHit': renderer.fx.hitEgg(); renderer.fx.burst(e.at, '#ff6b88', 8); sfx.error(); break;
+      case 'swarm': renderer.fx.ring(e.at, '#b080ff'); renderer.fx.addShake(6); sfx.alarm(); break;
       case 'drift': renderer.fx.ring(e.at, '#ffd58a'); renderer.fx.burst(e.at, '#ffd58a', 8); break;
       case 'droneGrab': renderer.fx.burst(e.at, '#ffd58a', 6); break;
       case 'craftQueued': renderer.fx.burst(e.at, '#9ff7ff', 6); break;

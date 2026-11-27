@@ -95,6 +95,17 @@ export const MACHINES = [
     desc: 'A cluttered research bench. With alien crystals, it could improve the station\'s systems.',
     doneDesc: 'Spend crystals from the asteroid to upgrade the station.',
   },
+  // Turret pads (milestone 0.6) appear once the mites arrive. `requires` hides them until that flag is set.
+  { id: 'p1', kind: 'pad', name: 'Turret pad', room: 'core', x: 12, y: 11, cost: { parts: 2, scrap: 4 }, requires: 'mites', verb: 'Build arc turret',
+    desc: 'A reinforced mounting pad on the mites\' route through the Reactor Core.', doneDesc: 'An arc turret. It zaps any mite that comes within range.' },
+  { id: 'p2', kind: 'pad', name: 'Turret pad', room: 'core', x: 7, y: 9, cost: { parts: 2, scrap: 4 }, requires: 'mites', verb: 'Build arc turret',
+    desc: 'A reinforced mounting pad on the mites\' route through the Reactor Core.', doneDesc: 'An arc turret. It zaps any mite that comes within range.' },
+  { id: 'p3', kind: 'pad', name: 'Turret pad', room: 'cargo', x: 4, y: 11, cost: { parts: 2, scrap: 4 }, requires: 'mites', verb: 'Build arc turret',
+    desc: 'A reinforced mounting pad on the mites\' route through the Cargo Hold.', doneDesc: 'An arc turret. It zaps any mite that comes within range.' },
+  { id: 'p4', kind: 'pad', name: 'Turret pad', room: 'solar', x: 16, y: 9, cost: { parts: 2, scrap: 4 }, requires: 'mites', verb: 'Build arc turret',
+    desc: 'A reinforced mounting pad on the mites\' route through the Solar Gallery.', doneDesc: 'An arc turret. It zaps any mite that comes within range.' },
+  { id: 'p5', kind: 'pad', name: 'Turret pad', room: 'hangar', x: 1, y: 15, cost: { parts: 2, scrap: 4 }, requires: 'mites', verb: 'Build arc turret',
+    desc: 'A reinforced mounting pad on the mites\' route through the Launch Bay.', doneDesc: 'An arc turret. It zaps any mite that comes within range.' },
 ];
 
 // Research Bench upgrades, bought in this order with crystals.
@@ -122,6 +133,20 @@ export const ASTEROID_MAP = [
 export const CRYSTALS_PER_NODE = 2;
 export const BASE_OXYGEN = 75;       // seconds per expedition
 export const LOW_OXYGEN = 25;        // the beacon points home below this
+
+// ---------- Swarms (milestone 0.6) ----------
+export const BREACH = { x: 18, y: 12 };   // hull breach in the Solar Gallery where mites crawl in
+export const EGG_SPOT = { x: 5, y: 16 };  // where the egg rests in the Launch Bay
+export const EGG_SHIELD = 10;
+export const FIRST_SWARM_DELAY = 60;       // seconds after the mites are discovered
+export const SWARM_INTERVAL = 75;          // seconds between swarms
+export const MITE_SPEED = 1.1;             // tiles per second
+export const MITE_SPAWN_GAP = 1.3;         // seconds between mites in a swarm
+export const TURRET_RANGE = 2.7;           // tiles
+export const TURRET_STATS = { 1: { damage: 1, cooldown: 0.8 }, 2: { damage: 2, cooldown: 0.55 } };
+export const TURRET_UPGRADE_COST = { crystals: 3 };
+export const swarmSize = n => 3 + 2 * n;   // n = swarm number, starting at 0
+export const miteHp = n => 2 + Math.floor(n / 2);
 
 export const DEBRIS = [
   // Reactor Core — enough for the first repair
@@ -184,5 +209,7 @@ export const OBJECTIVES = [
   { id: 'shuttle',    title: 'Restore the survey shuttle',   detail: 'The Launch Bay, south of the Cargo Hold, is open now. Restoring the shuttle costs 4 parts and 10 scrap.' },
   { id: 'expedition', title: 'Follow the signal',            detail: 'Fly to the asteroid and find what\'s sending the signal. Watch your oxygen and get back to the pod in time.' },
   { id: 'research',   title: 'Install your first upgrade',   detail: 'Restore the Research Bench in the Launch Bay, then spend asteroid crystals on an upgrade.' },
-  { id: 'done',       title: 'The egg is warm',              detail: 'Something inside it is moving. Keep flying expeditions for crystals. Hatching comes in a future milestone.' },
+  { id: 'defense',    title: 'Defend the egg',               detail: 'Mites followed the shuttle home and are heading for the egg! Build arc turrets on the glowing pads along their route.' },
+  { id: 'swarms',     title: 'Survive three swarms',         detail: 'Mites crawl in through a hull breach in the Solar Gallery. Add turrets, or upgrade them with crystals, to keep the egg\'s shield up.' },
+  { id: 'done',       title: 'The egg is hatching',          detail: 'The swarms have thinned out and the egg is cracking. Hatching arrives in milestone 0.7. Keep defending and exploring until then.' },
 ];
