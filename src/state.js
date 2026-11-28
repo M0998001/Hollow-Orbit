@@ -1,6 +1,7 @@
 // Game state shape, saving and loading. No DOM access (storage is injected).
 import { SPAWN, DEBRIS, MACHINES, DOORS, UPGRADE_TRACKS, EGG_SHIELD, SPECIES } from './data.js';
-import { passable, tileAt, roomAt, machineAt, FLOOR } from './map.js';
+import { passable, tileAt, roomAt, machineAt, FLOOR, AST, generateAsteroid } from './map.js';
+import { nodeYield, level } from './economy.js';
 
 export const SAVE_KEY = 'hollow-orbit-save-v10';
 export const STATE_VERSION = 10;
@@ -102,7 +103,8 @@ export function sanitize(raw, now = Date.now()) {
   if (Number.isFinite(raw.seedBase)) s.seedBase = Math.floor(raw.seedBase) >>> 0;
   s.expeditionCount = nonNegInt(raw.expeditionCount);
   s.courierStage = Math.min(3, nonNegInt(raw.courierStage));
-  s.swarmCount = Math.min(99, nonNegInt(raw.swarmCount));
+  // No artificial ceiling (older builds clamped to 99); just a sanity bound against corrupt data.
+  s.swarmCount = Math.min(1e6, nonNegInt(raw.swarmCount));
   s.swarmsCleared = Math.min(s.swarmCount, nonNegInt(raw.swarmsCleared));
   s.eggShield = Math.min(60, Math.max(1, nonNegInt(raw.eggShield, EGG_SHIELD)));
   // An interrupted swarm is abandoned; the next one arrives shortly after reopening.
@@ -117,8 +119,8 @@ export function sanitize(raw, now = Date.now()) {
       if (!d || typeof d.id !== 'string' || !/^x\d+$/.test(d.id)) continue;
       if (tileAt(d.x, d.y) !== FLOOR || machineAt(d.x, d.y) || !roomAt(d.x, d.y)) continue;
       if (!passable(s, d.x, d.y)) continue; // also rejects duplicates and cleared-debris overlaps
-      const scrap = Math.min(3, Math.max(1, nonNegInt(d.scrap, 1)));
-      s.spawned.push({ id: d.id, x: d.x, y: d.y, scrap, big: scrap === 3 });
+      const scrap = Math.min(20, Math.max(1, nonNegInt(d.scrap, 1))); // up to 3 + the rank bonus
+      s.spawned.push({ id: d.id, x: d.x, y: d.y, scrap, big: scrap >= 3 });
     }
   }
   s.introSeen = raw.introSeen === true;
@@ -128,7 +130,7 @@ export function sanitize(raw, now = Date.now()) {
   // autopilots home and the crystals already mined are kept.
   let player = raw.player;
   if (raw.scene === 'asteroid') {
-    s.crystals += Math.min(60, nonNegInt(raw.expedition && raw.expedition.haul));
+    s.crystals += recoverHaul(s, raw.expedition);
     player = raw.stationPlayer;
   }
   if (player && passable(s, player.x, player.y)) s.player = { x: player.x, y: player.y };
@@ -157,4 +159,23 @@ export function clear(storage) {
     storage && storage.removeItem('hollow-orbit-save-v1');
     for (const key of OLD_KEYS) storage && storage.removeItem(key);
   } catch (_) { /* ignore */ }
+}
+
+/**
+ * Crystals kept when a save made mid-expedition is reopened. The saved haul is trusted only up to
+ * what the recorded, de-duplicated mined outcrops could have yielded at the player's (already
+ * sanitized) upgrade levels, so malformed or inflated values can't mint crystals. The reopened
+ * save is on the station with no expedition, so the same haul can't be counted twice.
+ */
+export function recoverHaul(s, ex) {
+  if (!ex || typeof ex !== 'object' || !Array.isArray(ex.mined)) return 0;
+  // Expeditions are procedural: rebuild the same rock from its seed to know which outcrops existed.
+  if (Number.isFinite(ex.seed)) {
+    const egg = SPECIES.some(sp => sp.id === ex.egg) ? ex.egg : null;
+    generateAsteroid(ex.seed >>> 0, { sector: level(s, 'sector'), egg });
+  }
+  const valid = new Set(AST.nodes.map(n => n.id));
+  const mined = [...new Set(ex.mined.filter(id => valid.has(id)))];
+  const bound = mined.reduce((n, id) => n + nodeYield(s, AST.nodes.find(x => x.id === id)), 0);
+  return Math.min(nonNegInt(ex.haul), bound);
 }

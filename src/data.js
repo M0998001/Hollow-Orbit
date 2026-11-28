@@ -153,23 +153,24 @@ export const MACHINES = [
 ];
 
 // ---------- Upgrade tracks (milestone 0.9: endless progression) ----------
-// Every system levels up. Cost for the next level = base × growth^level (rounded).
+// Every system levels up. Cost for the next level L+1 = base × (1 + L) × (1 + quad × L), rounded.
+// Quadratic (not exponential) so late levels stay reachable as income grows linearly; see README.
 // Tracks are bought from their machine's card. `unlockRank` gates long-term unlocks by
 // station rank (the sum of all levels); `requires` gates on a story flag.
 export const UPGRADE_TRACKS = [
-  { id: 'reactor',  machine: 'reactor',    name: 'Reactor output',       desc: '+1 power per level.',                                   base: { scrap: 12, parts: 2 },    growth: 1.55, max: 10 },
-  { id: 'recycler', machine: 'recycler',   name: 'Recycler throughput',  desc: 'Recycles 25% faster and holds 4 more scrap per level.', base: { scrap: 8, parts: 1 },     growth: 1.5,  max: 10 },
-  { id: 'fab',      machine: 'fabricator', name: 'Fabricator precision', desc: 'Parts are made 25% faster per level.',                  base: { scrap: 10, parts: 1 },    growth: 1.5,  max: 10 },
-  { id: 'drones',   machine: 'dock',       name: 'Drone thrusters',      desc: 'Drones fly and salvage 20% faster per level.',          base: { parts: 3, crystals: 2 },  growth: 1.55, max: 10 },
-  { id: 'berths',   machine: 'dock',       name: 'Drone berths',         desc: 'Room for one more drone per level.',                    base: { parts: 6, crystals: 6 },  growth: 2,    max: 3,  unlockRank: 5 },
-  { id: 'oxygen',   machine: 'shuttle',    name: 'Oxygen tanks',         desc: '+20 seconds of oxygen per level.',                      base: { crystals: 4 },            growth: 1.5,  max: 10 },
-  { id: 'arc',      machine: 'lab',        name: 'Arc capacitors',       desc: 'Every turret deals 50% more damage per level.',         base: { parts: 3, crystals: 3 },  growth: 1.6,  max: 10 },
-  { id: 'cutter',   machine: 'lab',        name: 'Cutter calibration',   desc: 'You salvage, mine and repair 15% faster per level.',    base: { scrap: 10, parts: 2 },    growth: 1.5,  max: 8 },
-  { id: 'lumen',    machine: 'lab',        name: 'Companion bond',       desc: 'Strengthens your active companion\'s abilities.', base: { crystals: 6 }, growth: 1.6, max: 10, requires: 'hatched' },
-  { id: 'garden',   machine: 'garden',     name: 'Garden lamps',         desc: 'Crystals grow 25% faster, and the trays hold 2 more, per level.', base: { scrap: 14, parts: 3 }, growth: 1.55, max: 10 },
-  { id: 'magnet',   machine: 'magnet',     name: 'Magnet coils',         desc: 'Junk drifts in 20% faster per level, and 1 more piece can pile up.', base: { scrap: 16, parts: 3 }, growth: 1.55, max: 10 },
-  { id: 'shield',   machine: 'projector',  name: 'Projector lattice',    desc: '+3 nest shield and +1 recovery per level.', base: { parts: 4, crystals: 4 }, growth: 1.6, max: 10 },
-  { id: 'sector',   machine: 'courier',    name: 'Chart deeper sector',  desc: 'The M-12 scouts deeper into KX-7: +1 crystal per outcrop per sector.', base: { crystals: 10 }, growth: 1.7, max: 50, unlockRank: 8 },
+  { id: 'reactor',  machine: 'reactor',    name: 'Reactor output',       desc: '+1 power per level.',                                   base: { scrap: 12, parts: 2 },    quad: 0.2, max: 10 },
+  { id: 'recycler', machine: 'recycler',   name: 'Recycler throughput',  desc: 'Recycles 25% faster and holds 4 more scrap per level.', base: { scrap: 8, parts: 1 },     quad: 0.15,  max: 10 },
+  { id: 'fab',      machine: 'fabricator', name: 'Fabricator precision', desc: 'Parts are made 25% faster per level.',                  base: { scrap: 10, parts: 1 },    quad: 0.15,  max: 10 },
+  { id: 'drones',   machine: 'dock',       name: 'Drone thrusters',      desc: 'Drones fly and salvage 20% faster per level.',          base: { parts: 3, crystals: 2 },  quad: 0.2, max: 10 },
+  { id: 'berths',   machine: 'dock',       name: 'Drone berths',         desc: 'Room for one more drone per level.',                    base: { parts: 6, crystals: 6 },  quad: 0.5,    max: 3,  unlockRank: 5 },
+  { id: 'oxygen',   machine: 'shuttle',    name: 'Oxygen tanks',         desc: '+20 seconds of oxygen per level.',                      base: { crystals: 4 },            quad: 0.15,  max: 10 },
+  { id: 'arc',      machine: 'lab',        name: 'Arc capacitors',       desc: 'Every turret deals 50% more damage per level.',         base: { parts: 3, crystals: 3 },  quad: 0.2,  max: 10 },
+  { id: 'cutter',   machine: 'lab',        name: 'Cutter calibration',   desc: 'You salvage, mine and repair 15% faster per level.',    base: { scrap: 10, parts: 2 },    quad: 0.15,  max: 8 },
+  { id: 'lumen',    machine: 'lab',        name: 'Companion bond',       desc: 'Strengthens your active companion\'s abilities.', base: { crystals: 6 }, quad: 0.2, max: 10, requires: 'hatched' },
+  { id: 'garden',   machine: 'garden',     name: 'Garden lamps',         desc: 'Crystals grow 25% faster, and the trays hold 2 more, per level.', base: { scrap: 14, parts: 3 }, quad: 0.15, max: 10 },
+  { id: 'magnet',   machine: 'magnet',     name: 'Magnet coils',         desc: 'Junk drifts in 20% faster per level, and 1 more piece can pile up.', base: { scrap: 16, parts: 3 }, quad: 0.15, max: 10 },
+  { id: 'shield',   machine: 'projector',  name: 'Projector lattice',    desc: '+3 nest shield and +1 recovery per level.', base: { parts: 4, crystals: 4 }, quad: 0.2, max: 10 },
+  { id: 'sector',   machine: 'courier',    name: 'Chart deeper sector',  desc: 'The M-12 scouts deeper into KX-7: +1 crystal per outcrop per sector.', base: { crystals: 10 }, quad: 0.07, max: 50, unlockRank: 8 },
 ];
 
 // ---------- The asteroid (milestone 0.5) ----------
@@ -189,8 +190,10 @@ export const MITE_SPAWN_GAP = 1.3;         // seconds between mites in a swarm
 export const TURRET_RANGE = 2.7;           // tiles
 export const TURRET_STATS = { 1: { damage: 1, cooldown: 0.8 }, 2: { damage: 2, cooldown: 0.55 } };
 export const TURRET_UPGRADE_COST = { crystals: 3 };
-export const swarmSize = n => 3 + 2 * n;   // n = swarm number, starting at 0
-export const miteHp = n => 2 + Math.floor(n / 2);
+// n = swarm number, starting at 0. Size plateaus at 25 enemies; health keeps rising, more slowly after swarm 30,
+// so late swarms stay beatable with upgraded defenses (see the mature-defense test).
+export const swarmSize = n => Math.min(25, 3 + 2 * n);
+export const miteHp = n => 2 + Math.floor(Math.min(n, 30) / 2) + Math.floor(Math.max(0, n - 30) / 8);
 
 // Invasion points. A breach joins the rotation once its room is open and enough swarms have come.
 export const BREACHES = [
@@ -209,7 +212,7 @@ export const ENEMIES = {
 /** The enemy line-up for swarm n (0-based), in spawn order. */
 export function swarmRoster(n) {
   const count = swarmSize(n);
-  const brutes = n >= ENEMIES.brute.fromSwarm ? 1 + Math.floor((n - ENEMIES.brute.fromSwarm) / 3) : 0;
+  const brutes = n >= ENEMIES.brute.fromSwarm ? Math.min(Math.floor(count / 3), 1 + Math.floor((n - ENEMIES.brute.fromSwarm) / 3)) : 0;
   const skitters = n >= ENEMIES.skitter.fromSwarm ? Math.floor(count * 0.35) : 0;
   const roster = [];
   for (let i = 0; i < count - brutes - skitters; i++) roster.push('mite');

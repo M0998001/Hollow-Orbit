@@ -271,7 +271,8 @@ test('returning by pod keeps the whole haul and the egg', () => {
 
 test('a save made mid-expedition reopens on the station with the haul', () => {
   const s = onAsteroid();
-  s.expedition.haul = 4;
+  interact(s, { type: 'node', id: 'n1' });
+  interact(s, { type: 'node', id: 'n2' });
   const raw = JSON.parse(JSON.stringify(s));
   const loaded = sanitize(raw);
   assert.equal(loaded.scene, 'station');
@@ -322,7 +323,7 @@ test('the endless goal never stalls: autoplay keeps ranking up', () => {
   const rank = stationRank(s);
   let steps = 0;
   const advance = dt => { tick(s, dt); syncDoors(s); };
-  while (steps++ < 600) {
+  while (steps++ < 3500 && stationRank(s) < 65) {
     const target = objectiveTarget(s);
     assert.ok(target, 'always a next step');
     const path = pathToAdjacent(s, s.player, targetPos(target, s));
@@ -330,11 +331,11 @@ test('the endless goal never stalls: autoplay keeps ranking up', () => {
     advance((path.length - 1) / 3.2); s.player = path[path.length - 1];
     advance(workTime(s, target));
     let t = target;
-    if (target.type === 'machine') { const opt = (describe(s, target).upgrades || []).find(o => o.enabled); if (opt) t = { ...target, upgrade: opt.id }; }
+    if (target.type === 'machine') { const ups = describe(s, target).upgrades || []; const opt = ups.find(o => o.recommended && o.enabled) || ups.find(o => o.enabled); if (opt) t = { ...target, upgrade: opt.id }; }
     if (!interact(s, t).ok) advance(1);
   }
   console.log(`endless: rank ${rank} -> ${stationRank(s)}`);
-  assert.ok(stationRank(s) >= rank + 8, `rank only reached ${stationRank(s)}`);
+  assert.ok(stationRank(s) >= 60, `rank only reached ${stationRank(s)} in ${steps} steps`);
 });
 
 test('mites have a route from the breach to the egg with every pad built', () => {
@@ -530,4 +531,178 @@ test('pre-1.0 saves keep Lumen as the companion', () => {
   assert.ok(s.hatched.lumen);
   const e = sanitize({ version: 9, flags: { egg: true }, eggWarmth: 2 });
   assert.equal(e.eggs.lumen, 2);
+});
+
+// ---------- 0.9.1 stabilization ----------
+import { nodeYield } from '../src/economy.js';
+import { recoverHaul } from '../src/state.js';
+import { recommendUpgrade, droneWorkProgress, openTracks, nextCost, canAfford, objectiveProgress } from '../src/systems.js';
+import { UPGRADE_TRACKS, swarmSize, miteHp } from '../src/data.js';
+
+const midExpeditionSave = (over = {}) => {
+  const s = newState();
+  Object.assign(s.machines, { reactor: true, shuttle: true });
+  s.flags.egg = true; s.flags.hatched = true; s.hatched.lumen = true; s.companion = 'lumen';
+  s.upgrades.sector = 20; s.upgrades.lumen = 9;
+  assert.ok(interact(s, { type: 'machine', id: 'shuttle' }).ok);
+  for (const n of AST.nodes) interact(s, { type: 'node', id: n.id });
+  return Object.assign(JSON.parse(JSON.stringify(s)), over);
+};
+
+test('P0: a legitimate high-level haul survives reload intact', () => {
+  const raw = midExpeditionSave();
+  assert.equal(raw.expedition.haul, AST.nodes.length * 26, 'sector 20 + bond 9 + Lumen = 26 per outcrop');
+  const loaded = sanitize(raw);
+  assert.equal(loaded.scene, 'station');
+  assert.equal(loaded.crystals, raw.crystals + raw.expedition.haul);
+  // Saving and loading again must not award the haul a second time
+  const store = memoryStorage();
+  save(store, loaded);
+  assert.equal(load(store).crystals, loaded.crystals);
+});
+
+test('P0: inflated, duplicate or malformed hauls are bounded by what was actually mined', () => {
+  const raw = midExpeditionSave();
+  const per = 26;
+  assert.equal(sanitize({ ...raw, expedition: { ...raw.expedition, haul: 1e9 } }).crystals - raw.crystals, AST.nodes.length * per);
+  assert.equal(sanitize({ ...raw, expedition: { ...raw.expedition, mined: ['n1', 'n1', 'n1', 'zzz'], haul: 999 } }).crystals - raw.crystals, per);
+  assert.equal(sanitize({ ...raw, expedition: { mined: 'n1', haul: 50 } }).crystals, raw.crystals);
+  assert.equal(sanitize({ ...raw, expedition: { ...raw.expedition, haul: -5 } }).crystals, raw.crystals);
+  assert.equal(recoverHaul(newState(), null), 0);
+});
+
+test('P0: emergency recall still keeps half the haul', () => {
+  const s = onAsteroid();
+  s.expedition.haul = 10;
+  tick(s, maxOxygen(s) + 1);
+  assert.equal(s.crystals, 5);
+});
+
+test('P1: displayed outcrop yield matches the crystals awarded', () => {
+  for (const [setup, want] of [[{}, 2], [{ hatched: true }, 3], [{ hatched: true, sector: 20, lumen: 9 }, 26]]) {
+    const s = onAsteroid();
+    if (setup.hatched) { s.flags.hatched = true; s.hatched.lumen = true; s.companion = 'lumen'; }
+    if (setup.sector) s.upgrades.sector = setup.sector;
+    if (setup.lumen) s.upgrades.lumen = setup.lumen;
+    const node = { type: 'node', id: AST.nodes[0].id };
+    assert.match(describe(s, node).meta, new RegExp(`\\+${want} CRYSTALS`));
+    assert.equal(nodeYield(s), want);
+    interact(s, node);
+    assert.equal(s.expedition.haul, want);
+    assert.equal(describe(s, node).meta, 'MINED');
+  }
+});
+
+/** A late-game station: story done, everything restored, defenses built. */
+function matureState() {
+  const s = newState();
+  for (const d of DOORS) s.doors[d.id] = true;
+  for (const m of MACHINES) s.machines[m.id] = true;
+  Object.assign(s.flags, { solarOnline: true, signal: true, dronesOnline: true, fleet: true, egg: true, mites: true, hatched: true, lumenTrip: true });
+  s.courierStage = 3; s.droneCount = 3; s.swarmsCleared = 3; s.swarmCount = 3; s.eggWarmth = 3;
+  for (const m of MACHINES) if (m.kind === 'pad') s.turretLevels[m.id] = 2;
+  return s;
+}
+
+test('P1: card and beacon agree when the cheapest upgrade is unaffordable but another is', () => {
+  const s = matureState();
+  s.scrap = 8; s.parts = 1; s.crystals = 0; // recycler (8 scrap + 1 part) affordable; oxygen (4 crystals) cheaper but not
+  const cheapest = openTracks(s)[0];
+  assert.equal(cheapest.id, 'oxygen', 'fixture: oxygen is the cheapest track by total cost');
+  assert.ok(!canAfford(s, nextCost(s, cheapest)), 'fixture: cheapest is unaffordable');
+  const r = recommendUpgrade(s);
+  assert.equal(r.track.id, 'recycler');
+  assert.ok(r.affordable);
+  assert.match(objectiveProgress(s), /Recycler throughput/);
+  assert.deepEqual(objectiveTarget(s), { type: 'machine', id: 'recycler' }, 'beacon leads to the same track');
+  const card = describe(s, { type: 'machine', id: 'recycler' }).upgrades;
+  assert.ok(card.find(u => u.id === 'recycler').recommended, 'the card highlights the same track');
+});
+
+test('P1: when nothing is affordable, guidance routes to the first missing resource', () => {
+  const s = matureState();
+  s.scrap = 0; s.parts = 0; s.crystals = 0;
+  let r = recommendUpgrade(s);
+  assert.equal(r.affordable, false);
+  assert.ok(['parts', 'scrap', 'crystals'].includes(r.missing));
+  const t = objectiveTarget(s);
+  const card = describe(s, t);
+  assert.ok(t.type === 'debris' || (card.action && card.enabled !== false), `beacon target ${t.type}:${t.id} has a useful action`);
+  // Missing crystals only -> fly
+  for (const tr of UPGRADE_TRACKS) if (tr.base.scrap || tr.base.parts) s.upgrades[tr.id] = tr.max;
+  s.scrap = 999; s.parts = 999; s.crystals = 0;
+  r = recommendUpgrade(s);
+  assert.equal(r.missing, 'crystals');
+  assert.deepEqual(r.target, { type: 'machine', id: 'shuttle' });
+  // Missing scrap -> a scrap source; missing parts -> the fabricator
+  const s2 = matureState(); s2.scrap = 0; s2.parts = 0; s2.crystals = 999;
+  for (const tr of UPGRADE_TRACKS) if (!tr.base.parts) s2.upgrades[tr.id] = tr.max;
+  s2.scrap = 3;
+  r = recommendUpgrade(s2);
+  assert.equal(r.missing, 'parts');
+  assert.deepEqual(r.target, { type: 'machine', id: 'fabricator' });
+  // Locked tracks are never recommended
+  const s3 = matureState(); s3.crystals = 9999; s3.scrap = 9999; s3.parts = 9999;
+  assert.ok(stationRank(s3) < 5 && recommendUpgrade(s3).track.id !== 'berths');
+});
+
+test('P1: a fully upgraded station has an honest objective and no upgrade beacon', () => {
+  const s = matureState();
+  for (const t of UPGRADE_TRACKS) s.upgrades[t.id] = t.max;
+  s.crystals = 1e6; s.scrap = 1e6; s.parts = 1e6;
+  assert.equal(stationRank(s), UPGRADE_TRACKS.reduce((n, t) => n + t.max, 0));
+  assert.equal(currentObjective(s).id, 'goals');
+  const r = recommendUpgrade(s);
+  assert.ok(r.maxed);
+  assert.equal(objectiveTarget(s), null, 'no beacon promising an upgrade');
+  assert.match(objectiveProgress(s), /maximum level/);
+  assert.doesNotMatch(objectiveProgress(s), /Next:/);
+  for (const m of MACHINES) for (const u of describe(s, { type: 'machine', id: m.id })?.upgrades || []) assert.equal(u.enabled, false);
+});
+
+test('P1: drone gripper animation completes before collection at thruster levels 0, 3 and 10', () => {
+  for (const lvl of [0, 3, 10]) {
+    const s = matureState();
+    s.upgrades.drones = lvl; s.droneCount = 1; s.hopper = 0;
+    s.flags.signal = false; // no drifting junk: one known job
+    s.cleared = DEBRIS.map(d => d.id).filter(id => id !== 'c2');
+    let lastProgress = 0, collected = false, delivered = false;
+    for (let i = 0; i < 3000 && !delivered; i++) {
+      const d = s.drones[0];
+      const carryBefore = d ? d.carry : 0;
+      if (d && d.work > 0) lastProgress = droneWorkProgress(s, d);
+      for (const e of tick(s, 0.02)) if (e.type === 'gain' && e.drone) delivered = true;
+      const after = s.drones[0];
+      if (!collected && after.carry > 0) {
+        collected = true;
+        assert.equal(carryBefore, 0, 'cargo appears only after collection');
+        assert.ok(lastProgress > 0.95, `level ${lvl}: grippers reached ${lastProgress.toFixed(2)} before collection`);
+      }
+    }
+    assert.ok(collected && delivered, `level ${lvl}: drone collected and delivered to the dock`);
+  }
+});
+
+test('P1: high swarm counts survive reload and mature defenses can still win', () => {
+  const raw = { version: 9, swarmCount: 150, swarmsCleared: 140, machines: { reactor: true } };
+  const loaded = sanitize(raw);
+  assert.equal(loaded.swarmCount, 150);
+  assert.equal(loaded.swarmsCleared, 140);
+  assert.equal(swarmSize(150), 25, 'swarm size plateaus');
+  assert.ok(miteHp(150) < 40, 'health growth slows late');
+  const s = matureState();
+  for (const t of UPGRADE_TRACKS) s.upgrades[t.id] = t.max;
+  s.swarmCount = 150; s.swarmsCleared = 140; s.swarmTimer = 0;
+  s.player = { x: 10, y: 10 };
+  for (let i = 0; i < 5000 && (s.swarmCount === 150 || s.swarm); i++) tick(s, 0.1);
+  assert.equal(s.swarmsCleared, 141, 'a fully upgraded station repels swarm 151');
+});
+
+test('compat: an upgraded v8 save and a v9 save load with progress intact', () => {
+  const v8 = sanitize({ version: 8, scrap: 40, crystals: 12, courierStage: 3, ending: 'home', upgrades: { tanks: true, thrusters: true }, machines: { reactor: true, shuttle: true }, flags: { egg: true, hatched: true } });
+  assert.equal(v8.crystals, 12); assert.equal(v8.courierStage, 3);
+  assert.equal(level(v8, 'oxygen'), 2); assert.equal(level(v8, 'drones'), 3);
+  const v9 = sanitize({ version: 9, crystals: 500, upgrades: { sector: 20, lumen: 9, reactor: 10, arc: 99 }, machines: { reactor: true } });
+  assert.equal(level(v9, 'sector'), 20); assert.equal(level(v9, 'reactor'), 10);
+  assert.equal(level(v9, 'arc'), 10, 'levels above the max are clamped, not wiped');
 });

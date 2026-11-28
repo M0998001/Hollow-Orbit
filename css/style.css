@@ -121,6 +121,8 @@ button:focus-visible, canvas:focus-visible { outline: 2px solid var(--teal); out
 .upg:not(:disabled) { border-color: #4fb7a2; background: linear-gradient(100deg, #173a40, #142a38); }
 .upg:not(:disabled) b { color: #8ff5e1; }
 .upg:disabled { opacity: .62; }
+.upg.rec { box-shadow: inset 3px 0 0 #ffcf6e; }
+.upg.rec b::after { content: '  ★ suggested'; font-size: 10px; color: #ffcf6e; font-weight: 700; }
 .upg:active:not(:disabled) { transform: scale(.98); }
 .insp-meta { margin: 8px 0 10px; font-size: 10px; font-weight: 800; letter-spacing: .1em; color: var(--amber); }
 .action {
