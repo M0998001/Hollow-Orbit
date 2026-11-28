@@ -38,6 +38,7 @@ An isometric, browser-based space-station restoration game. The target device is
 - Wall and door heights and occlusion are rendering-only. Use projected overlap and painter depth to fade obstructing hull sections, not whole-room visibility. Preserve door interaction at the base and collision regardless of opacity.
 - Character animation uses the existing path and work timer. Keep visual pose and tools outside persistent state and gameplay rules. `src/gait.js` tracks transient planted and swinging feet in map coordinates; advance it by actual distance, not frame count. Reinitialize it on restart and scene changes.
 - The opening timeline lives in `src/intro.js`. Only mark `introSeen` on Begin repairs; preserve progressed saves and keep the separate KX-07 survey shuttle discovery intact. Pause simulation while the opening is visible.
+- Cinematic composition uses `cinematicStage`, `courierApproach` and `flightMoment` in the renderer. The nose contacts the docking aperture at the existing .55 impact audio cue. Reuse M-12 and KX-07 hull art; keep cinematic motion transient and captions clear in landscape.
 - Travel cinematics are presentation-only: sync and persist the destination before starting, suspend simulation/input during the film, and keep Skip/Escape available. Never persist cinematic progress or debit oxygen during playback.
 
 ## File map

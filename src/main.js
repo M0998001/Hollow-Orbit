@@ -6,11 +6,11 @@ import {
   interact, tick, syncDoors, applyOffline, workTime, targetPos, isInteractive,
   objectiveTarget, roomLit, currentObjective, describe,
 } from './systems.js';
-import { createRenderer } from './render.js?v=096';
-import { createWalkRig, advanceWalk } from './gait.js?v=096';
-import { createUI } from './ui.js?v=096';
-import { sfx, unlock, isMuted, setMuted } from './audio.js?v=096';
-import { createIntro, advanceIntro, introMoment, needsIntro, INTRO_DURATION } from './intro.js?v=096';
+import { createRenderer } from './render.js?v=097';
+import { createWalkRig, advanceWalk } from './gait.js?v=097';
+import { createUI } from './ui.js?v=097';
+import { sfx, unlock, isMuted, setMuted } from './audio.js?v=097';
+import { createIntro, advanceIntro, introMoment, needsIntro, INTRO_DURATION } from './intro.js?v=097';
 
 const storage = (() => { try { return window.localStorage; } catch (_) { return null; } })();
 const canvas = document.getElementById('game');
@@ -268,7 +268,7 @@ travelSkip.addEventListener('click', finishTravel);
 function renderTravelFrame(t, dt) {
   if (!travel) return false;
   travel.elapsed = Math.min(TRAVEL_SECONDS, travel.elapsed + dt);
-  renderer.drawTravel(t, travel.elapsed / TRAVEL_SECONDS, travel.destination);
+  renderer.drawTravel(t, travel.elapsed / TRAVEL_SECONDS, travel.destination,reducedOpening());
   if (travel.elapsed >= TRAVEL_SECONDS) finishTravel();
   requestAnimationFrame(frame);
   return true;

@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Visual pass 0.9.7: Cinematic arrival and survey flights
+
+The opening retains its five beats and duration, with added hull plating, detailed exterior station modules, a revised cockpit and a physically anchored courier nose-to-port impact at the existing sound cue. The M-12's shared hull remains recognizable in the Access Port. Survey flights retain their 2.4-second duration but now show departure, cruise and final approach, detailed KX-7 terrain, a shared station exterior, continuous shuttle motion and flight telemetry. Wide opening layouts reserve a separate caption area. Reduced-motion preferences suppress incidental camera shake and star drift. The aftermath text now describes the courier as disabled, consistent with its later repair. All scene transitions, save handling, skip controls and simulation pauses remain unchanged.
+
 ## Visual pass 0.9.6: Flight console and station telemetry
 
 A compact, labelled resource console includes power utilization, oxygen remaining, current location and station rank. The gold flight directive can be expanded or collapsed with a dedicated control; selecting an object on a narrow screen collapses it to keep more deck visible. A scrollable inspection panel keeps its primary action separate from upgrade cards, which display level, progress, actual next cost, resource shortages and the existing recommendation. The Station button opens a read-only live deck schematic derived from room and door coordinates, with power/access states, current room, rank, repaired systems and production/defense readings. Simulation continues while the overview is open; it closes on scene changes. Keyboard confirmation uses the enabled primary action, while focused buttons keep native activation. No gameplay, economy, collision or save changes.

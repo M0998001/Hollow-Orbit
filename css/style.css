@@ -320,3 +320,21 @@ body.in-opening .hud > * { pointer-events:none; }
   .opening-controls small { font-size:11px; }
   .opening-primary { padding:9px; margin-top:6px; min-height:44px; }
 }
+
+/* Cinematic staging reserves the right-hand area for captions on wide phones. */
+@media (min-aspect-ratio: 135/100) and (min-width:560px) {
+  .opening[data-phase="playing"]:not([data-beat="aftermath"]) .opening-copy,
+  .opening[data-phase="title"] .opening-copy {
+    width:39%;max-width:460px;margin:0 0 0 auto;padding:12px;
+    background:linear-gradient(140deg,#0a1725e8,#08111ce0);
+    border:1px solid #3a5969;border-radius:12px;
+  }
+  .opening[data-phase="playing"]:not([data-beat="aftermath"]),
+  .opening[data-phase="title"] {background:linear-gradient(90deg,transparent 45%,#040914e0 62%,#040914 100%)}
+  .opening[data-phase="title"] .opening-copy h1 {font-size:clamp(24px,4.1vw,48px);line-height:1.12;letter-spacing:.06em}
+  .opening[data-phase="playing"]:not([data-beat="aftermath"]) .opening-copy h1 {font-size:clamp(18px,2.8vw,31px)}
+  .opening[data-phase="playing"]:not([data-beat="aftermath"]) .opening-copy p {font-size:clamp(13px,1.7vw,17px)}
+}
+@media (prefers-reduced-motion:reduce) {
+  .opening-primary:active,.travel-skip:active {transform:none}
+}
