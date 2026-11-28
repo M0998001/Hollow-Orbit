@@ -706,3 +706,56 @@ test('compat: an upgraded v8 save and a v9 save load with progress intact', () =
   assert.equal(level(v9, 'sector'), 20); assert.equal(level(v9, 'reactor'), 10);
   assert.equal(level(v9, 'arc'), 10, 'levels above the max are clamped, not wiped');
 });
+
+// ---------- 0.9.1.1: drone cargo persistence ----------
+import { recoverDroneCargo } from '../src/state.js';
+
+/** A station with three drones, each mid-flight home with scrap (debris already removed). */
+function dronesInFlight() {
+  const s = newState();
+  for (const d of DOORS) s.doors[d.id] = true;
+  Object.assign(s.machines, { reactor: true, recycler: true, solar: true, dock: true });
+  s.droneCount = 3; s.flags.signal = false;
+  s.hopper = 8;
+  const removed = [];
+  for (let i = 0; i < 2000 && s.drones.filter(d => d.carry > 0).length < 3; i++) {
+    const before = liveDebris(s).map(d => d.id);
+    tick(s, 0.05);
+    for (const id of before) if (!liveDebris(s).some(d => d.id === id)) removed.push(id);
+    // keep only drones that have grabbed something in flight: stop the earliest from delivering
+    for (const d of s.drones) if (d.carry > 0) { d.x = 0; d.y = 0; }
+  }
+  return { s, removed };
+}
+
+test('0.9.1.1: cargo carried by several drones survives save and reload exactly once', () => {
+  const { s } = dronesInFlight();
+  const carried = s.drones.reduce((n, d) => n + d.carry, 0);
+  assert.equal(s.drones.filter(d => d.carry > 0).length, 3, 'fixture: three loaded drones');
+  assert.ok(carried > 0);
+  const store = memoryStorage();
+  const scrapBefore = s.scrap;
+  save(store, s);
+  const loaded = load(store);
+  assert.equal(loaded.scrap, scrapBefore + carried, 'in-flight cargo is credited on load');
+  assert.deepEqual(loaded.drones, [], 'drones rebuild empty');
+  // Repeated save/load cycles never pay it out again
+  let again = loaded;
+  for (let i = 0; i < 3; i++) { save(store, again); again = load(store); }
+  assert.equal(again.scrap, loaded.scrap);
+  // Ticking after reload rebuilds drones at the dock with nothing in their claws
+  tick(again, 0.1);
+  assert.ok(again.drones.every(d => d.carry === 0));
+});
+
+test('0.9.1.1: drone cargo in saves is validated; older saves load unchanged', () => {
+  const s = newState();
+  s.droneCount = 2; s.machines.dock = true;
+  assert.equal(recoverDroneCargo(s, [5, 'x', -3, 7]), 5, 'extra entries beyond droneCount and junk are ignored');
+  assert.equal(recoverDroneCargo(s, [1e9]), 8, 'a load is capped at a full hopper');
+  s.upgrades.recycler = 10;
+  assert.equal(recoverDroneCargo(s, [1e9]), 48, 'the cap follows the recycler upgrade');
+  assert.equal(recoverDroneCargo(s, 'nope'), 0);
+  const old = sanitize({ version: 9, scrap: 12, droneCount: 2, machines: { dock: true } });
+  assert.equal(old.scrap, 12, 'a save without droneCargo gains nothing');
+});
