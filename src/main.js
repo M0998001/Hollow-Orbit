@@ -6,11 +6,11 @@ import {
   interact, tick, syncDoors, applyOffline, workTime, targetPos, isInteractive,
   objectiveTarget, roomLit, currentObjective, describe,
 } from './systems.js';
-import { createRenderer } from './render.js?v=090';
-import { createWalkRig, advanceWalk } from './gait.js?v=090';
-import { createUI } from './ui.js?v=090';
-import { sfx, unlock, isMuted, setMuted } from './audio.js?v=090';
-import { createIntro, advanceIntro, introMoment, needsIntro, INTRO_DURATION } from './intro.js?v=090';
+import { createRenderer } from './render.js?v=091';
+import { createWalkRig, advanceWalk } from './gait.js?v=091';
+import { createUI } from './ui.js?v=091';
+import { sfx, unlock, isMuted, setMuted } from './audio.js?v=091';
+import { createIntro, advanceIntro, introMoment, needsIntro, INTRO_DURATION } from './intro.js?v=091';
 
 const storage = (() => { try { return window.localStorage; } catch (_) { return null; } })();
 const canvas = document.getElementById('game');

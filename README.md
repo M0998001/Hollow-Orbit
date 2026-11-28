@@ -14,6 +14,52 @@ All station walls are now 58 pixels tall in world-space art units, with 66-pixel
 
 Two solar wings are now physically attached to the outer hull of the Comms Deck and Solar Gallery. Bolted mounting saddles, triangulated support trusses, cable runs, rotary joints and central spines connect the segmented photovoltaic leaves to the station. Damaged arrays remain partly folded with cracked cells; restoring the existing solar console deploys both wings and adds a subtle cell sheen. The wings are decorative and do not alter the map, collision, energy costs or save format.
 
+## 0.9.1: Stabilization
+
+- **Expedition hauls survive a reload.** If the game closes mid-expedition, you reopen on the station with every crystal you legitimately mined. The amount is checked against the outcrops you actually mined, at your current upgrade levels, so a damaged save can't mint crystals or award the same haul twice. Running out of oxygen still keeps half.
+- **Outcrop cards show the real yield**, including Lumen, bond and sector bonuses.
+- **Guidance is consistent.** The objective card, the gold marker and the **★ suggested** upgrade button all point at the same thing: the cheapest upgrade you can afford now. If you can't afford any, they point at the cheapest upgrade plus where to get what you're missing (the fabricator for parts, debris or the recycler for scrap, the shuttle for crystals). On the asteroid, the marker keeps you mining while you have the oxygen to reach the next outcrop and still get back to the pod.
+- **At full upgrade** (rank 131), the objective says so plainly and the marker stays off. Swarms and expeditions continue, and next-tier upgrades are planned.
+- **Late swarms stay beatable.** A swarm plateaus at 25 enemies, and enemy health grows more slowly after swarm 30. Swarm counts above 99 are no longer cut back when you reload.
+- Drone grabbers animate in time with thruster upgrades.
+
+### Economy tuning (0.9.1)
+
+**Cost curve.** Upgrade costs grew exponentially (`base × growth^L`). They now grow quadratically: the cost of level L+1 is `base × (1 + L) × (1 + quad × L)`, with a different `quad` value for each track in `UPGRADE_TRACKS`. Level 1 costs are unchanged, so early restoration plays the same.
+
+**Income grows too:**
+- Each recycler cycle yields **+1 scrap for every 3 recycler levels**.
+- Drifting junk is worth **+1 scrap for every 8 station ranks**.
+- Guided expeditions now mine the whole rock when there's oxygen for it.
+
+**Assumptions:**
+- A guided expedition, as measured by `node tools/economy.mjs` with the real rules, mines all 7 outcrops of KX-7 in about 17 seconds of walking and work time.
+- Yield per outcrop is 2, plus 1 for Lumen, plus 1 for every 3 bond levels, plus the sector level.
+- Swarm rewards and garden income aren't counted, so real play is a little faster.
+- The "old" haul is an estimate: the old guidance headed home once you'd mined 8 crystals.
+
+**Targets:** 1–3 trips per sector early on, and 3–6 later. These are starting points for playtesting.
+
+#### Sector charting (crystals). Buying level L+1 at level L; Lumen hatched, bond = min(9, L/2).
+
+| Level L | Old cost | New cost | Guided haul per trip (old → new guidance) | Trips old | Trips new |
+|---|---|---|---|---|---|
+| 1 | 17 | 21 | 8 → 28 | 3 | 1 |
+| 5 | 142 | 81 | 8 → 56 | 18 | 2 |
+| 10 | 2,016 | 187 | 14 → 98 | 144 | 2 |
+| 20 | 406,423 | 504 | 26 → 182 | 15,632 | 3 |
+| 49 | 1,958,831,807,773 | 2,215 | 55 → 385 | 35,615,123,778 | 6 |
+
+#### Reactor output (scrap) vs recycler income at the same level
+
+| Level L | Old scrap cost | New scrap cost | Recycler scrap/min old | Recycler scrap/min new | Minutes of recycler old | Minutes new |
+|---|---|---|---|---|---|---|
+| 1 | 19 | 29 | 12.5 | 12.5 | 1.5 | 2.3 |
+| 5 | 107 | 144 | 22.5 | 45.0 | 4.8 | 3.2 |
+| 9 | 620 | 336 | 32.5 | 130.0 | 19.1 | 2.6 |
+
+**Measured pacing:** in the extended autoplay test, following the guidance from a fresh start reaches rank 65 in about 1 hour of game time. It used to stall around rank 33 under the exponential costs.
+
 ## Milestone 0.9: Endless Orbit
 
 Hollow Orbit has no ending. It's a long-term progression game, and there's always another level to build.
