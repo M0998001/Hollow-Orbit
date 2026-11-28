@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Visual pass 0.9.8: KX-7 geological survey
+
+The current asteroid footprint has four visual geological bands, at charted sector levels 0/5/15/30 (displayed sectors 1/6/16/31): Dust Shelf, Basalt Rifts, Violet Geodes and Luminous Fractures. Rock shelves deepen, exposed layers and floor fractures become more prominent, and existing boulders show columnar or geode faces. The seven real mineral outcrops remain recognizable violet crystals with small silhouette variations; decorative veins are flat/non-interactive. Clipped mineral, landing pod, signal and suit lighting stays on the asteroid deck and disappears from mined outcrops. The cinematic asteroid, flight label and location readout follow the charted sector. Reduced-motion preferences suppress incidental background drift and new light pulsing. This is visual variation of the existing map, not new caves, destinations, resources, obstacles or rules.
+
 ## Visual pass 0.9.7: Cinematic arrival and survey flights
 
 The opening retains its five beats and duration, with added hull plating, detailed exterior station modules, a revised cockpit and a physically anchored courier nose-to-port impact at the existing sound cue. The M-12's shared hull remains recognizable in the Access Port. Survey flights retain their 2.4-second duration but now show departure, cruise and final approach, detailed KX-7 terrain, a shared station exterior, continuous shuttle motion and flight telemetry. Wide opening layouts reserve a separate caption area. Reduced-motion preferences suppress incidental camera shake and star drift. The aftermath text now describes the courier as disabled, consistent with its later repair. All scene transitions, save handling, skip controls and simulation pauses remain unchanged.

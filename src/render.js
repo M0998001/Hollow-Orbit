@@ -16,6 +16,16 @@ export const fabricatorArtHeight = tier => [47,51,57,63][tier];
 // Local turret upgrade and shared capacitor research are separate visual inputs.
 export const turretEmitterHeight = (tier,heavy) => 32+tier*5+(heavy?5:0);
 export const courierSensorTier = n => n>=30?3:n>=15?2:n>=5?1:0;
+// Four cosmetic geological bands, aligned with the courier's survey sensors.
+const KX7_STYLES=[
+  {name:'Dust shelf',low:'#55505e',high:'#948795',shadow:'#302b39',rim:'#756579',vein:'#a68eb7',crystal:'#ad82f1',sky:'#17152b',nebula:'#745990',cliff:22,relief:0},
+  {name:'Basalt rifts',low:'#3c454f',high:'#78878a',shadow:'#202d37',rim:'#526e77',vein:'#78a9ad',crystal:'#b49cf4',sky:'#12232e',nebula:'#4f8398',cliff:29,relief:1},
+  {name:'Violet geodes',low:'#50405f',high:'#9780a8',shadow:'#32253e',rim:'#88699a',vein:'#c8a0e8',crystal:'#cc9cff',sky:'#261735',nebula:'#9459b4',cliff:35,relief:2},
+  {name:'Luminous fractures',low:'#394b60',high:'#7c96ad',shadow:'#202c43',rim:'#66869d',vein:'#8bd4e5',crystal:'#d6baff',sky:'#14253d',nebula:'#647abf',cliff:42,relief:3},
+];
+export const sectorArt = n => KX7_STYLES[courierSensorTier(n)];
+// Art only: smaller silhouette variation keeps all outcrops within their tap bounds.
+export const mineralArtScale = (sector,x,y) => .78+courierSensorTier(sector)*.018+((x*13+y*7)%5)*.012;
 export const lumenArtScale = tier => [1,1.10,1.21,1.32][tier];
 export const processingPhase = (elapsed,duration) => Math.max(0,Math.min(1,elapsed/Math.max(.001,duration)));
 export function dockBerthLayout(capacity){
@@ -256,17 +266,17 @@ export function createRenderer(canvas) {
       }ctx.restore();
     }
   }
-  function drawBackground(t,scene='station',travelSpeed=0){
+  function drawBackground(t,scene='station',travelSpeed=0,geology=null){
     ctx.setTransform(1,0,0,1,0,0);
     const asteroid=scene==='asteroid',m=Math.min(cw,ch);
     const g=ctx.createLinearGradient(0,0,cw,ch);
-    g.addColorStop(0,asteroid?'#161328':'#0d1b32');g.addColorStop(.56,'#060b18');g.addColorStop(1,asteroid?'#21162e':'#11172d');
+    g.addColorStop(0,asteroid?(geology?.sky||'#161328'):'#0d1b32');g.addColorStop(.56,'#060b18');g.addColorStop(1,asteroid?(geology?.sky||'#21162e'):'#11172d');
     ctx.fillStyle=g;ctx.fillRect(0,0,cw,ch);
     // Soft nebula clouds: a few large gradients, not per-pixel noise.
     for(let i=0;i<8;i++){
       const x=cw*(.10+i*.125)+Math.sin(t*.00005+i)*m*.045-cam.x*dpr*.025;
       const y=ch*(.18+i*.074)+Math.sin(i*1.8)*m*.17-cam.y*dpr*.023;
-      spaceGlow(x,y,m*(.25+spaceRandom(i,4)*.19),asteroid?(i%2?'#67478529':'#b06e8e23'):(i%2?'#315f8b29':'#426f9225'));
+      spaceGlow(x,y,m*(.25+spaceRandom(i,4)*.19),asteroid?(geology?rgba(geology.nebula,i%2?.16:.10):(i%2?'#67478529':'#b06e8e23')):(i%2?'#315f8b29':'#426f9225'));
     }
     for(let i=0;i<190;i++){
       const layer=i%3,drift=travelSpeed*t*(.018+layer*.010),factor=.025+layer*.045;
@@ -305,15 +315,15 @@ export function createRenderer(canvas) {
   const smooth01=k=>{k=Math.max(0,Math.min(1,k));return k*k*(3-2*k);};
   // Short screen-space journey. No game state is changed here.
   // Large KX-7 silhouette, shared across outbound and return establishing shots.
-  function cinematicAsteroid(x,y,scale,t){
+  function cinematicAsteroid(x,y,scale,t,geology=sectorArt(0)){
     ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
     const shape=[[-113,4],[-89,-48],[-28,-75],[42,-65],[99,-31],[123,14],[65,57],[-18,67],[-78,41]];
-    const rock=eqMetal(-113,-75,236,142,'#ae9bab','#625469','#30283b');
+    const rock=eqMetal(-113,-75,236,142,geology.high,geology.low,geology.shadow);
     poly(shape,rock,'#342c43',1.5);
-    poly([[-89,-48],[-28,-75],[42,-65],[18,-25],[-53,-12]],'#8c7e94','#4a4056',.9);
-    poly([[18,-25],[42,-65],[99,-31],[123,14],[51,9]],'#63556e','#453b53',.8);
-    poly([[-113,4],[-53,-12],[18,-25],[51,9],[65,57],[-18,67],[-78,41]],'#55465f','#382e48',.9);
-    poly([[-113,4],[-78,41],[-18,67],[-28,44],[-68,22]],'#332b43');
+    poly([[-89,-48],[-28,-75],[42,-65],[18,-25],[-53,-12]],geology.high,geology.shadow,.9);
+    poly([[18,-25],[42,-65],[99,-31],[123,14],[51,9]],geology.rim,geology.shadow,.8);
+    poly([[-113,4],[-53,-12],[18,-25],[51,9],[65,57],[-18,67],[-78,41]],geology.low,geology.shadow,.9);
+    poly([[-113,4],[-78,41],[-18,67],[-28,44],[-68,22]],geology.shadow);
     ctx.save();ctx.beginPath();shape.forEach((q,i)=>i?ctx.lineTo(...q):ctx.moveTo(...q));ctx.closePath();ctx.clip();
     for(let i=0;i<30;i++){
       const px=-110+spaceRandom(i,37)*220,py=-65+spaceRandom(i,38)*120,r=3+spaceRandom(i,39)*10;
@@ -331,18 +341,19 @@ export function createRenderer(canvas) {
     for(const d of [-1,1])ellipse(-8+d*14,-4,2,1.4,'#b5ffe1');
     ctx.restore();
   }
-  function drawTravel(t,progress,destination,reduced=false){
+  function drawTravel(t,progress,destination,reduced=false,sector=0){
     const {p,phase,local,fade}=flightMoment(progress),out=destination==='asteroid';
     const q=smooth01(p),unit=Math.min(cw,ch)/390,clock=reduced?0:p*2400;
     const scene=p<.5?(out?'station':'asteroid'):destination;
     // Use film time, not wall-clock time, for reproducible and continuous star drift.
-    drawBackground(clock,scene,reduced?0:.62*Math.sin(p*Math.PI));
+    const geology=sectorArt(sector);
+    drawBackground(clock,scene,reduced?0:.62*Math.sin(p*Math.PI),geology);
     ctx.setTransform(1,0,0,1,0,0);
     const source=out?'station':'asteroid',dest=destination;
     const landmark=(type,x,y,k,alpha)=>{
       if(alpha<=0)return;ctx.save();ctx.globalAlpha=alpha;
       if(type==='station')introStation(x,y,unit*k,clock,true);
-      else cinematicAsteroid(x,y,unit*k,clock);
+      else cinematicAsteroid(x,y,unit*k,clock,geology);
       ctx.restore();
     };
     const depart=1-smooth01(p/.48),arrive=smooth01((p-.52)/.48);
@@ -2083,7 +2094,7 @@ export function createRenderer(canvas) {
     cam.x += (goal.x - cam.x) * k; cam.y += (goal.y - cam.y) * k;
 
     updateEffects(dt);
-    drawBackground(t,state.scene);
+    drawBackground(state.scene==='asteroid'&&quietAtmosphere?0:t,state.scene,0,state.scene==='asteroid'?sectorArt(level(state,'sector')):null);
     if (state.scene === 'asteroid') { drawAsteroidScene(f, pp); return; }
 
     const a = anchor();
@@ -2150,7 +2161,7 @@ export function createRenderer(canvas) {
       if (Math.abs(w.x - p.x) < half && w.y > p.y - up && w.y < p.y + 14) candidates.push({ target, d: pos.x + pos.y });
     };
     if (state.scene === 'asteroid') {
-      for (const n of AST.nodes) if (!state.expedition?.mined.includes(n.id)) test(n, { type: 'node', id: n.id }, 40);
+      for (const n of AST.nodes) if (!state.expedition?.mined.includes(n.id)) test(n, { type: 'node', id: n.id }, 43);
       test(AST.egg, { type: 'egg', id: 'egg' }, 50);
       test(AST.pod, { type: 'pod', id: 'pod' }, 56, 30);
     } else {
@@ -2524,91 +2535,134 @@ export function createRenderer(canvas) {
   // All surface details are deterministic and decorative. Tile centers,
   // blocking objects and hit testing stay exactly where they were.
   const rockHash=(x,y)=>(((x+29)*73856093)^((y+19)*19349663))>>>0;
-  function rockTone(x,y){
-    const slow=.5+.5*Math.sin(x*.71+y*.56);
-    return mix('#55505e','#857987',slow*.58+(rockHash(x,y)%9)/90);
+  function rockTone(x,y,g){
+    // Broad bands of mineral composition, not independent random tile colors.
+    const slow=.5+.5*Math.sin(x*.57+y*.72+g.relief*.9);
+    return mix(g.low,g.high,slow*.54+(rockHash(x,y)%9)/95);
   }
-  function asteroidCliff(p,x,y){
+  function asteroidCliff(p,x,y,g){
     const a=deckPoint(p,.5,-.5),b=deckPoint(p,.5,.5),c=deckPoint(p,-.5,.5);
     for(const [v,w,edge,shade] of [[a,b,astTileAt(x+1,y)!==FLOOR,0],[b,c,astTileAt(x,y+1)!==FLOOR,1]]){
       if(!edge)continue;
-      const h=rockHash(x,y),depth=22+h%10;
+      const h=rockHash(x,y),depth=g.cliff+h%10;
       const at=(f,z)=>[v[0]+(w[0]-v[0])*f,v[1]+(w[1]-v[1])*f+z];
-      const face=shade?'#3c3444':'#302b39',rim=shade?'#675b6d':'#544b5e';
+      const face=mix(g.shadow,g.low,shade?.22:.08),rim=mix(g.rim,g.low,.25);
       const bottom=[at(0,depth-5),at(.32,depth+3),at(.63,depth-1),at(1,depth-5)];
-      poly([v,w,...bottom.slice().reverse()],face,'#211c2b',.8);
-      poly([v,w,at(1,6),at(.68,8),at(.33,5),at(0,8)],rim,null);
-      poly([at(.09,9),at(.32,6),at(.50,13),at(.40,depth+1),at(.18,depth-1)],'#494053');
-      poly([at(.57,7),at(.84,6),at(.96,depth-5),at(.69,depth-1)],'#272331');
-      for(const [f,z] of [[.22,13],[.65,17],[.87,10]]){
-        const q=at(f,z),r=at(Math.min(.98,f+.12),z+1);
-        line(q[0],q[1],r[0],r[1],'#827080',.8);
+      poly([v,w,...bottom.slice().reverse()],face,g.shadow,.8);
+      poly([v,w,at(1,6),at(.68,8),at(.33,5),at(0,8)],rim);
+      // Layered exposed strata, jagged basalt columns, and narrow mineral bands.
+      for(let j=0;j<3+g.relief;j++){
+        const z=8+j*(depth-15)/(3+g.relief);
+        const pts=[at(.03,z),at(.29,z+2),at(.57,z-1),at(.96,z+2)];
+        poly([...pts,...pts.map(q=>[q[0],q[1]+2.4]).reverse()],mix(face,g.rim,j%2?.34:.15));
+      }
+      poly([at(.09,9),at(.32,6),at(.50,13),at(.40,depth+1),at(.18,depth-1)],mix(face,g.rim,.26));
+      poly([at(.57,7),at(.84,6),at(.96,depth-5),at(.69,depth-1)],g.shadow);
+      if(g.relief>=1)for(const u of [.22,.53,.82]){
+        const q=at(u,7),r=at(u-.05,depth-5);line(...q,...r,mix(g.shadow,g.low,.12),1.2);
+      }
+      if(h%3===0||g.relief>=2){
+        const q=at(.18,depth*.5),r=at(.52,depth*.63),e=at(.78,depth*.44);
+        line(...q,...r,mix(g.rim,g.vein,.68),1.3);line(...r,...e,mix(g.rim,g.vein,.68),1);
       }
     }
   }
-  function drawAsteroidGround(){
-    // Base rock shelf first, without a regular contrasting diamond outline.
+  function drawAsteroidGround(g){
+    // Continuous rock shelf. The collision map stays exactly as it was.
     for(let sum=0;sum<AST_W+AST_H;sum++)for(let y=0;y<AST_H;y++){
-      const x=sum-y;
-      if(astTileAt(x,y)!==FLOOR)continue;
-      const p=project(x,y);if(!artVisible(p,75))continue;
-      asteroidCliff(p,x,y);
-      const color=rockTone(x,y);
-      // Fractional overlap at the seam avoids hairline gaps in Canvas.
+      const x=sum-y;if(astTileAt(x,y)!==FLOOR)continue;
+      const p=project(x,y);if(!artVisible(p,100))continue;
+      asteroidCliff(p,x,y,g);
+      const color=rockTone(x,y,g);
       diamond(p.x,p.y,TW+.4,TH+.4,color,color,.6);
     }
-    // Surface detail stays below all interactables and the engineer.
     for(let sum=0;sum<AST_W+AST_H;sum++)for(let y=0;y<AST_H;y++){
       const x=sum-y;if(astTileAt(x,y)!==FLOOR)continue;
       const p=project(x,y);if(!artVisible(p,65))continue;
-      const h=rockHash(x,y),c=rockTone(x,y);
-      // Irregular, low-contrast patches of basalt and dusty regolith.
-      const u=((h%11)-5)*.024,v=(((h>>>5)%11)-5)*.024;
-      poly([deckPoint(p,-.37+u,-.22+v),deckPoint(p,.03+u,-.38+v),
-        deckPoint(p,.38+u,-.14+v),deckPoint(p,.26+u,.24+v),
-        deckPoint(p,-.20+u,.30+v)],mix(c,'#342f40',.10+(h%4)*.035));
-      if(h%5===0){
-        // Shallow impact crater: rim, inner shadow and dusty ejecta.
-        const xx=p.x+(h%13)-6,yy=p.y+((h>>>6)%7)-3,rx=7+(h%5),ry=rx*.43;
-        ellipse(xx,yy,rx+2,ry+1.2,mix(c,'#a89aa7',.19));
-        ellipse(xx,yy-.6,rx,ry,mix(c,'#292432',.37));
-        ellipse(xx,yy+.8,rx*.64,ry*.55,mix(c,'#4c4050',.20));
-        line(xx-rx*.72,yy-ry,xx+rx*.38,yy-ry*.95,'#a393a277',.9);
-      }else if(h%4===0){
-        // Broken mineral seam, not an obstruction or another resource node.
-        const a=deckPoint(p,-.35,-.05),b=deckPoint(p,-.04,.05),d=deckPoint(p,.31,-.11);
-        line(a[0],a[1],b[0],b[1],'#3c3547',1.4);
-        line(b[0],b[1],d[0],d[1],'#3c3547',1.4);
-        line(b[0],b[1]+.7,d[0]-4,d[1]+.7,'#a38aad99',.65);
+      const h=rockHash(x,y),c=rockTone(x,y,g),u=((h%11)-5)*.024,v=(((h>>>5)%11)-5)*.024;
+      poly([deckPoint(p,-.37+u,-.22+v),deckPoint(p,.03+u,-.38+v),deckPoint(p,.38+u,-.14+v),
+        deckPoint(p,.26+u,.24+v),deckPoint(p,-.20+u,.30+v)],mix(c,g.shadow,.14+(h%4)*.035));
+      // Impact basins on the surface, polygonal cooling fractures deeper in.
+      if(h%5===0&&g.relief<2){
+        const xx=p.x+(h%13)-6,yy=p.y+((h>>>6)%7)-3,rx=8+(h%5),ry=rx*.43;
+        ellipse(xx,yy,rx+3,ry+1.5,mix(c,g.high,.3));
+        ellipse(xx,yy-.6,rx,ry,mix(c,g.shadow,.48));
+        ellipse(xx,yy+.8,rx*.64,ry*.55,mix(c,g.low,.32));
+        line(xx-rx*.72,yy-ry,xx+rx*.38,yy-ry*.95,mix(c,g.high,.7),.9);
+      }else if(g.relief>=1||h%4===0){
+        // Thin continuous-looking fissures are flat paint, not new mineables.
+        const q=[deckPoint(p,-.48,-.12),deckPoint(p,-.20,.08),deckPoint(p,.08,-.03),deckPoint(p,.48,.12)];
+        for(let i=1;i<q.length;i++){
+          line(...q[i-1],...q[i],mix(c,g.shadow,.68),g.relief>=2?2.3:1.4);
+          line(q[i-1][0],q[i-1][1]+.8,q[i][0],q[i][1]+.8,mix(c,g.vein,g.relief>=2?.57:.32),.8);
+        }
+        if(g.relief>=2){const end=deckPoint(p,.13,.44);line(...q[2],...end,mix(c,g.shadow,.65),1.6);}
+        if(g.relief===3&&h%3===0)line(...q[1],...q[2],mix(c,g.vein,.83),1.1);
       }
-      // A few low-contrast dust grains and tiny, flat pebbles.
-      for(let i=0;i<3;i++){
-        const a=deckPoint(p,(((h>>>(i*3))%13)-6)*.045,(((h>>>(i*3+9))%13)-6)*.045);
-        ellipse(a[0],a[1],1.1+(i===1?.5:0),.65,i===0?'#a69aa0aa':'#38324077');
+      // Flat sediment flakes, kept muted so purple resource nodes stand out.
+      for(let i=0;i<4;i++){
+        const q=deckPoint(p,(((h>>>(i*3))%13)-6)*.045,(((h>>>(i*3+9))%13)-6)*.045);
+        ellipse(q[0],q[1],1.1+(i===1?.5:0),.65,mix(c,i%2?g.shadow:g.high,.45));
       }
     }
   }
-  function drawAsteroidBoulder(b){
+  function drawAsteroidBoulder(b,g){
     const p=project(b.x,b.y),h=rockHash(b.x,b.y);
-    if(!artVisible(p,80))return;
-    const height=27+h%11,w=22+h%6;
+    if(!artVisible(p,100))return;
+    const height=27+h%11+g.relief*5,w=20+h%6;
+    const shadow=g.shadow,rim=g.rim,base=g.low,highlight=g.high;
     ellipse(p.x+2,p.y+4,w+3,10,'#151322aa');
     const A=[p.x-w,p.y-1],B=[p.x-w*.65,p.y-height*.76],C=[p.x-3,p.y-height],
       D=[p.x+w*.68,p.y-height*.68],E=[p.x+w,p.y-2],F=[p.x+4,p.y+10],G=[p.x-7,p.y-height*.42];
-    poly([A,B,C,D,E,F],'#54485d','#2c2636',1.2);
-    poly([B,C,D,G],'#908194','#594b63',.7);
-    poly([A,B,G,F],'#6b5c72','#443b51',.8);
-    poly([G,D,E,F],'#41394e','#322c3e',.8);
-    poly([C,D,[p.x+2,p.y-height*.73],G],'#75667d');
-    line(B[0]+2,B[1]+1,C[0],C[1]+2,'#b1a1b0',.9);
-    line(G[0],G[1],F[0],F[1]-1,'#292534',1);
-    if(h%3===0){
-      line(p.x-w*.5,p.y-height*.6,p.x-4,p.y-height*.42,'#b49ac5',1.2);
-      line(p.x-4,p.y-height*.42,p.x+5,p.y-height*.5,'#9274ae',.9);
+    poly([A,B,C,D,E,F],base,shadow,1.2);
+    poly([B,C,D,G],highlight,rim,.7);
+    poly([A,B,G,F],rim,shadow,.8);
+    poly([G,D,E,F],mix(shadow,base,.35),shadow,.8);
+    poly([C,D,[p.x+2,p.y-height*.73],G],mix(highlight,base,.35));
+    line(B[0]+2,B[1]+1,C[0],C[1]+2,mix(highlight,'#d6cbd7',.35),.9);
+    line(...G,F[0],F[1]-1,shadow,1);
+    if(g.relief===1||g.relief===3){
+      // Columnar jointing on the existing obstacle, no taller blockers added.
+      for(let j=0;j<3;j++){const xx=p.x-12+j*9;line(xx,p.y-height*.58,xx+3,p.y-1,mix(shadow,rim,.30),1.1);}
     }
-    for(const side of [-1,1]){
-      poly([[p.x+side*(w-2),p.y+3],[p.x+side*w,p.y-5],[p.x+side*(w+5),p.y+1]],'#6f6378','#3c3447',.65);
+    if(g.relief>=2){
+      // Exposed geode cavity. All inlays are dull, embedded faces: they are not
+      // collectible outcrops and never receive a halo, icon or hit target.
+      const cy=p.y-height*.32;
+      poly([[p.x-13,cy-4],[p.x-6,cy-14],[p.x+7,cy-12],[p.x+13,cy-2],[p.x+5,cy+7],[p.x-8,cy+5]],shadow,rim,1);
+      for(let j=0;j<4;j++){
+        const xx=p.x-9+j*6,yy=cy+3-(j%2)*3;
+        poly([[xx-2,yy],[xx-1,yy-9-j%2*3],[xx+3,yy-5],[xx+4,yy]],mix(rim,g.vein,.40),shadow,.65);
+      }
+    }else if(h%3===0){
+      line(p.x-w*.5,p.y-height*.6,p.x-4,p.y-height*.42,g.vein,1.2);
+      line(p.x-4,p.y-height*.42,p.x+5,p.y-height*.5,rim,.9);
     }
+    for(const d of [-1,1])poly([[p.x+d*(w-2),p.y+3],[p.x+d*w,p.y-5],[p.x+d*(w+3),p.y+1]],rim,shadow,.65);
+  }
+  // One clipped lighting layer below every entity and input indicator. Mineral
+  // pools disappear after mining; the suit light helps the route read at night.
+  function drawAsteroidLight(state,eng,t,g){
+    ctx.save();ctx.beginPath();
+    for(let y=0;y<AST_H;y++)for(let x=0;x<AST_W;x++){
+      if(astTileAt(x,y)!==FLOOR)continue;
+      const p=project(x,y);
+      if(!artVisible(p,160))continue;
+      ctx.moveTo(p.x,p.y-TH/2);ctx.lineTo(p.x+TW/2,p.y);ctx.lineTo(p.x,p.y+TH/2);ctx.lineTo(p.x-TW/2,p.y);ctx.closePath();
+    }
+    ctx.clip();
+    const mined=state.expedition?.mined||[];
+    for(const n of AST.nodes){
+      if(mined.includes(n.id))continue;
+      const p=project(n.x,n.y);if(!artVisible(p,100))continue;
+      const k=quietAtmosphere?1:.9+.1*Math.sin(t*.002+n.x);
+      deckLight(p.x,p.y,48+g.relief*7,g.crystal,(.19+g.relief*.028)*k);
+    }
+    const pod=project(AST.pod.x,AST.pod.y);if(artVisible(pod,120))deckLight(pod.x,pod.y,86,'#b3e8e0',.25);
+    if(!state.flags.egg){const e=project(AST.egg.x,AST.egg.y);if(artVisible(e,100))deckLight(e.x,e.y,66,'#d6afff',.27);}
+    const q=project(eng.x,eng.y);
+    deckLight(q.x,q.y,90,'#e1f0eb',.20);
+    ctx.restore();
   }
   function drawCrystal(x,y,s,color='#a77bff'){
     ctx.save();ctx.translate(x,y);ctx.scale(s,s);
@@ -2629,7 +2683,7 @@ export function createRenderer(canvas) {
     }
     ctx.restore();
   }
-  function drawMineralNode(n,state,t){
+  function drawMineralNode(n,state,t,g,sector){
     const p=project(n.x,n.y);if(!artVisible(p,90))return;
     const mined=state.expedition?.mined.includes(n.id);
     ellipse(p.x,p.y+3,23,9,'#211a2b99');
@@ -2639,10 +2693,10 @@ export function createRenderer(canvas) {
       for(const [x,y] of [[-8,-2],[4,1],[10,-4]])poly([[p.x+x-2,p.y+y],[p.x+x,p.y+y-4],[p.x+x+3,p.y+y+1]],'#8c70a9','#3e3154',.6);
       return;
     }
-    const k=.5+.5*Math.sin(t*.003+n.x);
-    glow('#b98cff',8+k*5,()=>drawCrystal(p.x,p.y,.82));
+    const k=quietAtmosphere?.5:.5+.5*Math.sin(t*.003+n.x),scale=mineralArtScale(sector,n.x,n.y);
+    glow(g.crystal,8+k*5,()=>drawCrystal(p.x,p.y,scale,g.crystal));
     // A tiny migrating facet glint, without an intrusive icon.
-    const u=(t*.0013+n.y*.19)%1;
+    const u=quietAtmosphere?.2:(t*.0013+n.y*.19)%1;
     if(u<.4){
       const alpha=Math.sin(u/.4*Math.PI);
       ctx.save();ctx.globalAlpha=alpha;
@@ -2704,12 +2758,17 @@ export function createRenderer(canvas) {
     ctx.restore();ctx.restore();
   }
   function drawLandingZone(p,t){
-    // Ship navigation lights on a dusty patch; not additional map objects.
-    ellipse(p.x,p.y+3,29,13,'#302b39aa');
-    ellipse(p.x,p.y+3,26,10,null,'#9c869655',.9);
+    // A dusty, reinforced landing circle with directional guides and real pod lights.
+    diamond(p.x,p.y,TW*.92,TH*.92,'#28343b','#92a8a4',.8);
+    ellipse(p.x,p.y+2,25,10,'#152c36','#c2b18b',1);
+    for(const d of [-1,1]){
+      deckLine(p,d*.35,-.18,d*.35,.18,'#d7bf8d',1.7);
+      deckLine(p,-.18,d*.35,.18,d*.35,'#d7bf8d',1.7);
+    }
+    ellipse(p.x,p.y+2,19,7.2,null,'#65928e',.9);
     for(const [dx,dy] of [[-24,0],[24,0],[0,11]]){
       ellipse(p.x+dx,p.y+dy,3.8,1.8,'#3c3945','#c2a68d',.65);
-      const k=.55+.45*Math.sin(t*.003);
+      const k=quietAtmosphere?.8:.7+.3*Math.sin(t*.003);
       ctx.save();ctx.globalAlpha=k;
       ellipse(p.x+dx,p.y+dy-.5,1.8,1,'#ffd39a');ctx.restore();
     }
@@ -2720,13 +2779,15 @@ export function createRenderer(canvas) {
     const a = anchor();
     const sx = shake ? (Math.random() - 0.5) * shake : 0, sy = shake ? (Math.random() - 0.5) * shake : 0;
     ctx.setTransform(zoom, 0, 0, zoom, a.x - cam.x * zoom + sx * dpr, a.y - cam.y * zoom + sy * dpr);
-    drawAsteroidGround();
+    const sector=level(state,'sector'),geology=sectorArt(sector);
+    drawAsteroidGround(geology);
+    drawAsteroidLight(state,eng,t,geology);
     drawLandingZone(project(AST.pod.x,AST.pod.y),t);
     if (f.selection) drawSelection(f.selection, t, state);
     drawRoute(eng, t);
     const list = [];
-    for(const b of AST.boulders)list.push({d:b.x+b.y,fn:()=>drawAsteroidBoulder(b)});
-    for(const n of AST.nodes)list.push({d:n.x+n.y,fn:()=>drawMineralNode(n,state,t)});
+    for(const b of AST.boulders)list.push({d:b.x+b.y,fn:()=>drawAsteroidBoulder(b,geology)});
+    for(const n of AST.nodes)list.push({d:n.x+n.y,fn:()=>drawMineralNode(n,state,t,geology,sector)});
     list.push({d:AST.egg.x+AST.egg.y,fn:()=>{
       const p=project(AST.egg.x,AST.egg.y);
       if(!artVisible(p,90))return;
@@ -2744,7 +2805,7 @@ export function createRenderer(canvas) {
     const o2 = state.expedition?.o2 ?? 99;
     if (o2 < 20) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      const k2 = (0.25 + 0.25 * Math.sin(t * 0.01)) * (1 - o2 / 20 * 0.6);
+      const k2 = (quietAtmosphere?.30:(0.25+0.25*Math.sin(t*.01))) * (1 - o2 / 20 * 0.6);
       const g = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.35, cw / 2, ch / 2, Math.max(cw, ch) * 0.75);
       g.addColorStop(0, 'rgba(255,40,40,0)'); g.addColorStop(1, `rgba(255,40,40,${k2})`);
       ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);

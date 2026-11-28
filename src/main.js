@@ -4,13 +4,13 @@ import { load, save, clear, newState } from './state.js';
 import { findPath, pathToAdjacent, isAdjacent, passable, roomAt } from './map.js';
 import {
   interact, tick, syncDoors, applyOffline, workTime, targetPos, isInteractive,
-  objectiveTarget, roomLit, currentObjective, describe,
+  objectiveTarget, roomLit, currentObjective, describe, level,
 } from './systems.js';
-import { createRenderer } from './render.js?v=097';
-import { createWalkRig, advanceWalk } from './gait.js?v=097';
-import { createUI } from './ui.js?v=097';
-import { sfx, unlock, isMuted, setMuted } from './audio.js?v=097';
-import { createIntro, advanceIntro, introMoment, needsIntro, INTRO_DURATION } from './intro.js?v=097';
+import { createRenderer, sectorArt } from './render.js?v=098';
+import { createWalkRig, advanceWalk } from './gait.js?v=098';
+import { createUI } from './ui.js?v=098';
+import { sfx, unlock, isMuted, setMuted } from './audio.js?v=098';
+import { createIntro, advanceIntro, introMoment, needsIntro, INTRO_DURATION } from './intro.js?v=098';
 
 const storage = (() => { try { return window.localStorage; } catch (_) { return null; } })();
 const canvas = document.getElementById('game');
@@ -247,8 +247,8 @@ function syncScene() {
   renderer.snap();
   persist(); // even emergency recall is saved at the destination before the film
   travel = { destination: state.scene, elapsed: 0 };
-  travelTitle.textContent = state.scene === 'asteroid' ? 'Asteroid KX-7' : 'Hollow Orbit';
-  travelSub.textContent = state.scene === 'asteroid' ? 'Outbound · survey flight' : 'Inbound · returning to Launch Bay';
+  travelTitle.textContent = state.scene === 'asteroid' ? 'KX-7 · Sector '+(level(state,'sector')+1) : 'Hollow Orbit';
+  travelSub.textContent = state.scene === 'asteroid' ? 'Outbound · '+sectorArt(level(state,'sector')).name : 'Inbound · returning to Launch Bay';
   travelOverlay.hidden = false;
   document.body.classList.add('in-transit');
   ui.update(state, null);
@@ -259,7 +259,7 @@ function finishTravel() {
   travelOverlay.hidden = true;
   document.body.classList.remove('in-transit');
   renderer.snap();
-  if (state.scene === 'asteroid') ui.banner('Asteroid KX-7', `Oxygen ${Math.round(state.expedition.o2)} seconds`);
+  if (state.scene === 'asteroid') ui.banner('KX-7 · Sector '+(level(state,'sector')+1),sectorArt(level(state,'sector')).name+' · O₂ '+Math.round(state.expedition.o2)+'s');
   else ui.banner('Hollow Orbit', 'Launch Bay');
   ui.update(state, null);
   canvas.focus({ preventScroll: true });
@@ -268,7 +268,7 @@ travelSkip.addEventListener('click', finishTravel);
 function renderTravelFrame(t, dt) {
   if (!travel) return false;
   travel.elapsed = Math.min(TRAVEL_SECONDS, travel.elapsed + dt);
-  renderer.drawTravel(t, travel.elapsed / TRAVEL_SECONDS, travel.destination,reducedOpening());
+  renderer.drawTravel(t, travel.elapsed / TRAVEL_SECONDS, travel.destination,reducedOpening(),level(state,'sector'));
   if (travel.elapsed >= TRAVEL_SECONDS) finishTravel();
   requestAnimationFrame(frame);
   return true;

@@ -173,7 +173,7 @@ export function createUI(handlers) {
     el.chipPower.classList.toggle('low',res.low);el.chipPower.classList.toggle('off',res.off);
     const pct=Math.round(res.fraction*100)+'%';if(last.pct!==pct){last.pct=pct;el.powerMeter.style.width=pct;}
     el.chipCrystals.hidden=!res.showCrystals;set(el.crystals,'crystals',res.crystals);
-    const here=state.scene==='asteroid'?'KX-7 · EXPEDITION':(ROOMS.find(r=>r.id===roomAt(state.player.x,state.player.y))?.name||'Station passage');
+    const here=state.scene==='asteroid'?'KX-7 · SECTOR '+(level(state,'sector')+1):(ROOMS.find(r=>r.id===roomAt(state.player.x,state.player.y))?.name||'Station passage');
     set(el.location,'loc',here.toUpperCase()+' · RANK '+stationRank(state));
     const obj=currentObjective(state),progress=objectiveProgress(state);
     set(el.objStep,'objStep',obj.id==='goals'?`RANK ${stationRank(state)}`:`${obj.index+1} / ${obj.total}`);
