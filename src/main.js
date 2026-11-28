@@ -6,11 +6,11 @@ import {
   interact, tick, syncDoors, applyOffline, workTime, targetPos, isInteractive,
   objectiveTarget, roomLit, currentObjective, describe, level,
 } from './systems.js';
-import { createRenderer, sectorArt } from './render.js?v=098';
-import { createWalkRig, advanceWalk } from './gait.js?v=098';
-import { createUI } from './ui.js?v=098';
-import { sfx, unlock, isMuted, setMuted } from './audio.js?v=098';
-import { createIntro, advanceIntro, introMoment, needsIntro, INTRO_DURATION } from './intro.js?v=098';
+import { createRenderer, sectorArt, miningContacts, feedbackPalette } from './render.js?v=099';
+import { createWalkRig, advanceWalk } from './gait.js?v=099';
+import { createUI } from './ui.js?v=099';
+import { sfx, unlock, isMuted, setMuted } from './audio.js?v=099';
+import { createIntro, advanceIntro, introMoment, needsIntro, INTRO_DURATION } from './intro.js?v=099';
 
 const storage = (() => { try { return window.localStorage; } catch (_) { return null; } })();
 const canvas = document.getElementById('game');
@@ -53,6 +53,7 @@ ui.setSound(!isMuted());
 // ---------- persistence ----------
 function persist() { state.player = { ...eng.tile }; save(storage, state); dirty = false; }
 function restart() {
+  renderer.fx.clearEffects();
   clear(storage);
   state = newState();
   Object.assign(eng, makeEngineer(state.player));
@@ -67,6 +68,7 @@ function restart() {
 
 // ---------- opening / presentation ----------
 function beginOpening(replay=false){
+  renderer.fx.clearEffects();
   opening=createIntro();
   opening.replay=replay;
   if(replay){opening.previewState=newState();opening.previewEng=makeEngineer(opening.previewState.player);}
@@ -242,6 +244,7 @@ function startWork(target) {
 function syncScene() {
   if (state.scene === lastScene) return;
   lastScene = state.scene;
+  renderer.fx.clearEffects();
   Object.assign(eng, makeEngineer(state.player));
   selection = null; lastRoom = null;
   renderer.snap();
@@ -279,7 +282,7 @@ function resolve(target) {
   const result = interact(state, target);
   syncScene();
   handleEvents(result.events);
-  handleEvents(syncDoors(state));
+  handleEvents(syncDoors(state),'station');
   ui.toast(result.message, result.ok ? 'good' : 'error');
   // Leave the card up for a moment so the result can be read, then tidy it away.
   if (sameTarget(selection, target) && (!isInteractive(state, target) || (result.ok && !describe(state, target)?.repeatable))) {
@@ -334,19 +337,17 @@ function updateWork(dt) {
   if (eng.work.target.type === 'node') {
     // Match the two pickaxe downstrokes in render.js, not a continuous torch spray.
     const progress = eng.work.t / eng.work.dur;
-    for (const strike of [.335, .835]) {
-      if (before < strike && progress >= strike) {
-        const p = targetPos(eng.work.target, state);
-        if (p) { renderer.fx.burst(p, '#d7b8ff', 7); renderer.fx.burst(p, '#f1e1ff', 3); renderer.fx.addShake(1.5); }
-        sfx.work();
-      }
+    for (const strike of miningContacts(before,progress)) {
+      const p=targetPos(eng.work.target,state);
+      if(p)renderer.fx.miningImpact(p);
+      sfx.work();
     }
   } else {
     workFx -= dt;
     if (workFx <= 0) {
       workFx = 0.09;
       const p = targetPos(eng.work.target, state);
-      if (p) renderer.fx.burst(p, eng.work.target.type === 'debris' ? '#ffd58a' : '#9ff7ff', 2);
+      if(p)renderer.fx.burst(p,eng.work.target.type==='debris'?feedbackPalette.scrap:feedbackPalette.repair,2,eng.work.target.type==='debris'?'metal':'weld');
       sfx.work();
     }
   }
@@ -359,30 +360,32 @@ const DOOR_MESSAGES = {
   comms: 'Comms Deck pressure lock released, to the north of the solar gallery.',
   drones: 'The Drone Bay doors grind open, south of the reactor.',
 };
-function handleEvents(events) {
+function handleEvents(events,world=state.scene) {
   for (const e of events) {
+    // Station automation continues while away, but its world-space art must
+    // not be drawn at the same coordinates on the asteroid.
+    if(world!==state.scene&&(e.at||e.from))continue;
     switch (e.type) {
       case 'gain':
-        if (e.mite) { renderer.fx.burst(e.at, '#b080ff', 12); renderer.fx.floater(e.at, '+1 ⬡', '#ffd58a'); break; }
-        if (e.drone) { renderer.fx.floater(e.at, `+${e.amount} ⬡`, '#ffd58a'); sfx.drone(); break; }
-        {
-          const look = { parts: ['⚙︎', '#a9d4ff'], crystals: ['✦', '#c9a0ff'], scrap: ['⬡', '#ffd58a'] }[e.res] || ['', '#fff'];
-          if (!e.at) break;
-          renderer.fx.floater(e.at, `+${e.amount} ${look[0]}`, look[1]);
-          renderer.fx.burst(e.at, look[1], 10);
-          e.res === 'scrap' ? sfx.gain() : sfx.part();
-        }
+        if(!e.at)break;
+        renderer.fx.gain(e.at,e.res==='crystals'&&state.scene==='asteroid'?'haul':e.res,e.amount);
+        if(e.mite){renderer.fx.accent(e.at,'hit',feedbackPalette.danger);break;}
+        if(e.drone){sfx.drone();break;}
+        e.res==='scrap'?sfx.gain():sfx.part();
         break;
       case 'restore':
-        renderer.fx.ring(e.at); renderer.fx.burst(e.at, '#8ff5e1', 24); renderer.fx.addShake(3);
+        renderer.fx.repairComplete(e.at);
         sfx.restore();
         break;
       case 'power':
-        renderer.fx.floater(e.at, `+${e.amount} ⚡︎`, '#7ff3dc'); renderer.fx.addShake(7);
+        renderer.fx.gain(e.at,'power',e.amount);
         sfx.power();
         break;
+      case 'hopper':
+        renderer.fx.accent(e.at,'hopper',feedbackPalette.scrap);
+        break;
       case 'door':
-        renderer.fx.ring(e.at, '#9fc4ff'); sfx.door();
+        renderer.fx.ring(e.at, '#9fc4ff'); renderer.fx.accent(e.at,'restore','#9fc4ff'); sfx.door();
         if (DOOR_MESSAGES[e.id]) setTimeout(() => ui.toast(DOOR_MESSAGES[e.id], 'good'), 2600);
         break;
       case 'error': sfx.error(); break;
@@ -400,7 +403,7 @@ function handleEvents(events) {
       case 'eggHit': renderer.fx.hitEgg(); renderer.fx.burst(e.at, '#ff6b88', 8); sfx.error(); break;
       case 'swarm': renderer.fx.ring(e.at, '#b080ff'); renderer.fx.addShake(6); sfx.alarm(); break;
       case 'drift': renderer.fx.ring(e.at, '#ffd58a'); renderer.fx.burst(e.at, '#ffd58a', 8); break;
-      case 'droneGrab': renderer.fx.burst(e.at, '#ffd58a', 6); renderer.fx.ring(e.at, '#8ce7d2'); sfx.drone(); break;
+      case 'droneGrab': renderer.fx.burst(e.at, feedbackPalette.scrap, 6,'metal'); renderer.fx.ring(e.at, '#8ce7d2'); sfx.drone(); break;
       case 'craftQueued': renderer.fx.burst(e.at, '#9ff7ff', 6); break;
       case 'complete':
         if (!state.completeSeen) {
@@ -469,9 +472,10 @@ function frame(t) {
   updateWork(dt);
   if (renderTravelFrame(t, 0)) return;
   updateMovement(dt);
-  handleEvents(tick(state, dt));
+  const frameEvents=tick(state,dt);
   syncScene();
-  handleEvents(syncDoors(state));
+  handleEvents(frameEvents,'station');
+  handleEvents(syncDoors(state),'station');
   if (renderTravelFrame(t, 0)) return;
 
   const room = state.scene === 'station' ? roomAt(eng.tile.x, eng.tile.y) : null;

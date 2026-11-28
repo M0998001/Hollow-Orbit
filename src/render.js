@@ -27,6 +27,11 @@ export const sectorArt = n => KX7_STYLES[courierSensorTier(n)];
 // Art only: smaller silhouette variation keeps all outcrops within their tap bounds.
 export const mineralArtScale = (sector,x,y) => .78+courierSensorTier(sector)*.018+((x*13+y*7)%5)*.012;
 export const lumenArtScale = tier => [1,1.10,1.21,1.32][tier];
+// Presentation budgets: never cap gameplay events, only transient artwork.
+export const FX_LIMITS=Object.freeze({particles:220,floaters:28,rings:24,zaps:40,accents:28});
+export const MINING_CONTACTS=Object.freeze([.335,.835]);
+export function miningContacts(before,after){return MINING_CONTACTS.filter(k=>before<k&&after>=k);}
+export const feedbackPalette=Object.freeze({scrap:'#ffd58a',parts:'#a9d4ff',crystals:'#d7b8ff',repair:'#8ff5e1',danger:'#ff8ba6'});
 export const processingPhase = (elapsed,duration) => Math.max(0,Math.min(1,elapsed/Math.max(.001,duration)));
 export function dockBerthLayout(capacity){
   // Three front sockets, then individual modules installed along the rear rail.
@@ -154,7 +159,7 @@ export function createRenderer(canvas) {
     const key=hullKey(x,y),alpha=easeHullAlpha(hullAlpha.get(key),hullOccludes(x,y,eng,door?DOOR_H+4:WALL_H,door),dt);
     hullAlpha.set(key,alpha);return alpha;
   }
-  let particles = [], floaters = [], rings = [], zaps = [];
+  let particles = [], floaters = [], rings = [], zaps = [], accents=[];
   let eggFlash = 0;
   let shake = 0;
   const droneVisuals = new WeakMap(); // transient, never saved
@@ -1979,34 +1984,76 @@ export function createRenderer(canvas) {
   }
 
   // ---------- effects ----------
-  function spark(x, y, color = '#ffd58a') {
-    particles.push({ x, y, vx: (Math.random() - 0.5) * 90, vy: -Math.random() * 80 - 20, life: 0.5 + Math.random() * 0.3, max: 0.8, color });
+  function boundedPush(list,item,limit){
+    if(list.length>=limit)list.splice(0,list.length-limit+1);
+    list.push(item);
   }
-  function burst(pos, color = '#ffd58a', n = 14) {
-    const p = project(pos.x, pos.y);
-    for (let i = 0; i < n; i++) spark(p.x, p.y - 14, color);
+  function spark(x,y,color='#ffd58a',kind='spark'){
+    const quiet=quietAtmosphere,life=kind==='weld'?.26+Math.random()*.18:.42+Math.random()*.27;
+    const speed=quiet?.28:1;
+    boundedPush(particles,{x,y,vx:(Math.random()-.5)*100*speed,vy:(-22-Math.random()*78)*speed,
+      life,max:life,color,kind,angle:Math.random()*Math.PI*2,spin:(Math.random()-.5)*10*speed,size:1.5+Math.random()*2.5},FX_LIMITS.particles);
   }
-  function floater(pos, text, color) {
-    const p = project(pos.x, pos.y);
-    const stack = floaters.filter(f => f.t < 0.6 && Math.abs(f.x - p.x) < 40).length;
-    floaters.push({ x: p.x, y: p.y - 40 - stack * 16, text, color, t: 0 });
+  function burst(pos,color='#ffd58a',n=14,kind='spark'){
+    if(!pos)return;const p=project(pos.x,pos.y);
+    for(let i=0;i<(quietAtmosphere?Math.ceil(n*.35):n);i++)spark(p.x,p.y-14,color,kind);
   }
-  function ring(pos, color = '#7fffe0') { const p = project(pos.x, pos.y); rings.push({ x: p.x, y: p.y, t: 0, color }); }
-  function addShake(a) { shake = Math.max(shake, a); }
-  function zap(from, to) { zaps.push({ from, to, t: 0 }); }
-  function hitEgg() { eggFlash = 0.4; }
+  function floater(pos,text,color,resource=null,amount=0){
+    if(!pos)return;const p=project(pos.x,pos.y);
+    // Combine real, same-resource gains near the same location within a short
+    // time window. Keep haul and banked crystals distinct, and never invent gains.
+    const old=resource&&floaters.find(f=>f.resource===resource&&f.t<.42&&Math.hypot(f.x-p.x,f.originY-p.y)<22);
+    if(old){old.amount+=amount;old.text=formatGain(resource,old.amount);old.t=Math.min(old.t,.14);return;}
+    const stack=Math.min(3,floaters.filter(f=>f.t<.65&&Math.hypot(f.x-p.x,f.originY-p.y)<40).length);
+    boundedPush(floaters,{x:p.x,y:p.y-42-stack*18,originY:p.y,text,color,resource,amount,t:0},FX_LIMITS.floaters);
+  }
+  function formatGain(resource,amount){
+    const labels={scrap:'SCRAP',parts:'PARTS',crystals:'CRYSTALS',haul:'HAUL',power:'POWER'};
+    return '+'+amount+' '+(labels[resource]||resource.toUpperCase());
+  }
+  function gain(pos,resource,amount){
+    if(!pos||!Number.isFinite(amount)||amount<=0)return;
+    const color=feedbackPalette[resource==='haul'?'crystals':resource]||feedbackPalette.repair;
+    floater(pos,formatGain(resource,amount),color,resource,amount);
+    burst(pos,color,resource==='haul'||resource==='crystals'?8:6,resource==='haul'||resource==='crystals'?'crystal':resource==='parts'||resource==='scrap'?'metal':'spark');
+  }
+  function ring(pos,color='#7fffe0'){if(!pos)return;const p=project(pos.x,pos.y);boundedPush(rings,{x:p.x,y:p.y,t:0,color},FX_LIMITS.rings);}
+  function accent(pos,kind,color){
+    if(!pos)return;const p=project(pos.x,pos.y);
+    boundedPush(accents,{x:p.x,y:p.y,t:0,kind,color},FX_LIMITS.accents);
+  }
+  function miningImpact(pos){burst(pos,feedbackPalette.crystals,12,'crystal');accent(pos,'impact',feedbackPalette.crystals);addShake(1.4);}
+  function repairComplete(pos,color=feedbackPalette.repair){burst(pos,color,18,'weld');ring(pos,color);accent(pos,'restore',color);}
+  function addShake(a){if(!quietAtmosphere)shake=Math.max(shake,Math.min(3.5,a));}
+  function zap(from,to){boundedPush(zaps,{from,to,t:0},FX_LIMITS.zaps);accent(to,'hit','#aeeeff');}
+  function hitEgg(){eggFlash=.4;}
+  function clearEffects(){particles=[];floaters=[];rings=[];zaps=[];accents=[];eggFlash=0;shake=0;lumen.pulse=0;}
 
-  function updateEffects(dt) {
-    for (const p of particles) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 220 * dt; }
-    particles = particles.filter(p => p.life > 0);
-    for (const f of floaters) f.t += dt;
-    floaters = floaters.filter(f => f.t < 2.2);
-    for (const r of rings) r.t += dt;
-    for (const z of zaps) z.t += dt;
-    zaps = zaps.filter(z => z.t < 0.16);
-    eggFlash = Math.max(0, eggFlash - dt);
-    rings = rings.filter(r => r.t < 0.9);
-    shake = Math.max(0, shake - dt * 30);
+  function updateEffects(dt){
+    for(const p of particles){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=(quietAtmosphere?25:180)*dt;p.angle+=p.spin*dt;}
+    particles=particles.filter(p=>p.life>0);
+    for(const f of floaters)f.t+=dt;
+    floaters=floaters.filter(f=>f.t<1.85);
+    for(const r of rings)r.t+=dt;
+    for(const z of zaps)z.t+=dt;
+    for(const a of accents)a.t+=dt;
+    accents=accents.filter(a=>a.t<(a.kind==='restore'?.85:a.kind==='hopper'?.35:.38));
+    zaps=zaps.filter(z=>z.t<.16);
+    eggFlash=Math.max(0,eggFlash-dt);
+    rings=rings.filter(r=>r.t<.9);
+    shake=Math.max(0,shake-dt*30);
+  }
+  // Work progress belongs to the actual confirmed action and its timer.
+  function drawWorkFeedback(eng,state){
+    if(!eng.work)return;
+    const p=targetPos(eng.work.target,state);if(!p)return;
+    const q=project(p.x,p.y);if(!artVisible(q,80))return;
+    const k=processingPhase(eng.work.t,eng.work.dur);
+    const color=eng.work.target.type==='node'?feedbackPalette.crystals:feedbackPalette.repair;
+    ctx.save();ctx.translate(q.x,q.y+4);ctx.scale(1,.5);
+    ellipse(0,0,25,25,null,'#152736',3);
+    ctx.beginPath();ctx.arc(0,0,25,-Math.PI/2,-Math.PI/2+Math.PI*2*k);ctx.strokeStyle=color;ctx.lineWidth=3.2;ctx.stroke();
+    ctx.restore();
   }
   function drawEffects(state) {
     for (const z of zaps) {
@@ -2035,24 +2082,65 @@ export function createRenderer(canvas) {
       ellipse(x2,y2,3+tier,2+tier*.5,'#f4ffff',color,.8);
       ctx.restore();
     }
-    ctx.globalAlpha = 1;
-    for (const r of rings) {
-      ctx.globalAlpha = 1 - r.t / 0.9;
-      ellipse(r.x, r.y, 10 + r.t * 90, 5 + r.t * 45, null, r.color, 2.5);
+    ctx.globalAlpha=1;
+    for(const r of rings){
+      if(!artVisible(r,95))continue;
+      const k=r.t/.9;ctx.globalAlpha=(1-k)*.7;
+      const radius=quietAtmosphere?26:12+k*55;
+      ellipse(r.x,r.y,radius,radius*.5,null,r.color,1.8);
     }
-    for (const p of particles) {
-      ctx.globalAlpha = Math.max(0, p.life / p.max);
-      ctx.fillStyle = p.color; ctx.fillRect(p.x - 1.2, p.y - 1.2, 2.4, 2.4);
+    for(const a of accents){
+      if(!artVisible(a,90))continue;
+      const duration=a.kind==='restore'?.85:a.kind==='hopper'?.35:.38,k=a.t/duration;
+      ctx.save();ctx.globalAlpha=(1-k)*.72;
+      if(a.kind==='restore'){
+        // Expanding alignment brackets and a gentle upward commissioning sweep.
+        const w=quietAtmosphere?23:20+k*12,y=a.y-12-(quietAtmosphere?12:k*38);
+        line(a.x-w,y,a.x-w+8,y,a.color,1.5);line(a.x+w-8,y,a.x+w,y,a.color,1.5);
+        for(const d of [-1,1])line(a.x+d*w,y,a.x+d*w,y+7,a.color,1.5);
+        ellipse(a.x,a.y+1,24+k*10,12+k*5,null,a.color,1.3);
+      }else if(a.kind==='hopper'){
+        // Production cycle completion, not an inventory gain.
+        ellipse(a.x,a.y-8,6,3,null,a.color,1.6);
+      }else{
+        const r=quietAtmosphere?8:5+k*16,cy=a.y-(a.kind==='impact'?17:7);
+        for(let i=0;i<5;i++){const ang=i*Math.PI*2/5;
+          line(a.x+Math.cos(ang)*r*.55,cy+Math.sin(ang)*r*.55,a.x+Math.cos(ang)*r,cy+Math.sin(ang)*r,a.color,1.2);}
+        ellipse(a.x,cy,2.6*(1-k)+.7,1.5,a.color);
+      }
+      ctx.restore();
     }
-    ctx.textAlign = 'center';
-    for (const f of floaters) {
-      ctx.globalAlpha = f.t < 1.6 ? 1 : 1 - (f.t - 1.6) / 0.6;
-      ctx.font = 'bold 15px system-ui, sans-serif';
-      ctx.lineWidth = 4; ctx.strokeStyle = '#050a14';
-      const y = f.y - Math.min(f.t, 1) * 30 - Math.max(0, f.t - 1) * 8;
-      ctx.strokeText(f.text, f.x, y); ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, y);
+    for(const p of particles){
+      if(!artVisible(p,15))continue;
+      ctx.save();ctx.globalAlpha=Math.max(0,p.life/p.max);ctx.translate(p.x,p.y);ctx.rotate(p.angle);
+      if(p.kind==='crystal'){
+        poly([[0,-p.size], [p.size*.58,0],[0,p.size*.8],[-p.size*.55,0]],p.color,'#dcd3f4',.5);
+      }else if(p.kind==='metal'){
+        poly([[-p.size*.6,-1.2],[p.size*.7,-1.5],[p.size*.4,1.4],[-p.size*.5,1.2]],p.color,'#877a68',.5);
+      }else{
+        line(-p.size*.75,0,p.size*.75,0,p.color,p.kind==='weld'?1.35:1.1);
+      }
+      ctx.restore();
     }
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha=1;
+  }
+
+  // Screen-space reward tags remain crisp regardless of the camera zoom.
+  // Clamp to the visible play area, but do not drag offscreen rewards onto it.
+  function drawRewardTags(){
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.textAlign='center';
+    const size=11*dpr,top=insets.top*dpr+13*dpr,bottom=ch-insets.bottom*dpr-13*dpr;
+    ctx.font='bold '+size+'px system-ui, sans-serif';
+    for(const f of floaters){
+      const q=worldToScreen(f.x,f.y);
+      if(q.x<0||q.x>cw||q.y<top-25*dpr||q.y>bottom+25*dpr||bottom<top)continue;
+      const y=Math.max(top,Math.min(bottom,q.y-(quietAtmosphere?0:Math.min(f.t,1)*19*dpr)));
+      const width=ctx.measureText(f.text).width+18*dpr,x=Math.max(width/2+4*dpr,Math.min(cw-width/2-4*dpr,q.x));
+      ctx.globalAlpha=f.t<1.25?1:Math.max(0,1-(f.t-1.25)/.6);
+      eqRect(x-width/2,y-9*dpr,width,19*dpr,5*dpr,'#0c1928ed',f.color,.75*dpr);
+      ctx.fillStyle=f.color;ctx.fillText(f.text,x,y+3.8*dpr);
+    }
+    ctx.restore();
   }
 
   function drawOffscreenArrow(pos, t) {
@@ -2134,8 +2222,9 @@ export function createRenderer(canvas) {
     list.sort((p, q) => p.d - q.d);
     for (const item of list) item.fn();
 
-    if (f.beacon) drawBeacon(targetPos(f.beacon, state), t);
+    drawWorkFeedback(eng,state);
     drawEffects(state);
+    if (f.beacon) drawBeacon(targetPos(f.beacon, state), t);
 
     // Darkness with a helmet-lamp hole around the engineer
     if (darkness > 0.01) {
@@ -2147,6 +2236,7 @@ export function createRenderer(canvas) {
       g.addColorStop(1, `rgba(2,4,12,${0.82 * darkness})`);
       ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
     }
+    drawRewardTags();
     if (f.beacon) drawOffscreenArrow(targetPos(f.beacon, state), t);
   }
 
@@ -2322,8 +2412,10 @@ export function createRenderer(canvas) {
     const a=project(prev.x,prev.y),b=project(next.x,next.y);
     const heading=Math.atan2(b.y-a.y,b.x-a.x)-Math.PI/2;
     const phase=t*.025+mite.id*1.71;
+    const hit=zaps.find(z=>Math.hypot(z.to.x-pos.x,z.to.y-pos.y)<.22);
+    const recoil=hit&&!quietAtmosphere?Math.max(0,1-hit.t/.16)*.9:0;
     ellipse(q.x,q.y+2,13,5,'#0505109c');
-    ctx.save();ctx.translate(q.x,q.y-5);ctx.rotate(heading);ctx.scale(1.12,1.12);
+    ctx.save();ctx.translate(q.x,q.y-5-recoil);ctx.rotate(heading);ctx.scale(1.12,1.12-recoil*.09);
     // Six jointed legs, alternating contact groups, with pointed feet.
     for(const side of [-1,1]){
       for(let i=0;i<3;i++){
@@ -2343,7 +2435,7 @@ export function createRenderer(canvas) {
       line(-6,y,0,y+2,'#30243e',1);line(0,y+2,6,y,'#30243e',1);
       line(-4,y-1,0,y,'#c1a0cc88',.7);
     }
-    line(0,-14,0,1,'#bb87dc',1);
+    line(0,-14,0,1,hit?'#e4e6f9':'#bb87dc',hit?1.7:1);
     ellipse(0,5,6.3,6.2,'#65436f','#20152d',1.1);
     // Mandibles and luminous red sensory eyes signal danger at phone scale.
     for(const side of [-1,1]){
@@ -2799,8 +2891,9 @@ export function createRenderer(canvas) {
     if (state.flags.hatched) { followLumen(eng, f.dt || 0.016); list.push({ d: lumen.x + lumen.y + 0.04, fn: () => drawLumen(t,state) }); }
     list.sort((p, q) => p.d - q.d);
     for (const item of list) item.fn();
-    if (f.beacon) drawBeacon(targetPos(f.beacon, state), t);
+    drawWorkFeedback(eng,state);
     drawEffects(state);
+    if (f.beacon) drawBeacon(targetPos(f.beacon, state), t);
     // Low-oxygen warning: a red pulse at the screen edges
     const o2 = state.expedition?.o2 ?? 99;
     if (o2 < 20) {
@@ -2810,6 +2903,7 @@ export function createRenderer(canvas) {
       g.addColorStop(0, 'rgba(255,40,40,0)'); g.addColorStop(1, `rgba(255,40,40,${k2})`);
       ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
     }
+    drawRewardTags();
     if (f.beacon) drawOffscreenArrow(targetPos(f.beacon, state), t);
   }
 
@@ -2819,5 +2913,5 @@ export function createRenderer(canvas) {
     return { x: r.left + s.x / dpr, y: r.top + s.y / dpr };
   }
 
-  return { resize, draw, drawTravel, drawIntro, pick, toClient, snap: () => { cam.ready = false; lumen.ready = false; hullAlpha.clear(); for(const r of ROOMS)atmosphereReady[r.id]=false; }, fx: { burst, floater, ring, spark, addShake, zap, hitEgg, lumenPulse } };
+  return { resize, draw, drawTravel, drawIntro, pick, toClient, snap: () => { cam.ready = false; lumen.ready = false; hullAlpha.clear(); for(const r of ROOMS)atmosphereReady[r.id]=false; }, fx: { burst, floater, ring, spark, addShake, zap, hitEgg, lumenPulse, gain, accent, miningImpact, repairComplete, clearEffects } };
 }

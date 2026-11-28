@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Visual pass 0.9.9: Action feedback and combat polish
+
+Mining strikes emit angular crystal chips and local contact sparks at the two existing pickaxe contact phases. Salvage emits metal fragments, repair work emits welding sparks, and completed systems show a short alignment sweep. The work ring follows the actual confirmed action timer. Resource tags are readable screen-space labels using the real event amounts, with expedition haul distinguished from banked crystals and nearby matching gains combined. Recycler cycle feedback does not imply an inventory award. Arc hits briefly accent the affected mite; defeated mites and drone pickups receive separate visual cues. Transient effect queues are bounded, offscreen particles culled, and scene transitions/restarts clear old effects before new events. Reduced motion limits particles and suppresses camera shake. No action costs, timings, combat rules or save structures change.
+
 ## Visual pass 0.9.8: KX-7 geological survey
 
 The current asteroid footprint has four visual geological bands, at charted sector levels 0/5/15/30 (displayed sectors 1/6/16/31): Dust Shelf, Basalt Rifts, Violet Geodes and Luminous Fractures. Rock shelves deepen, exposed layers and floor fractures become more prominent, and existing boulders show columnar or geode faces. The seven real mineral outcrops remain recognizable violet crystals with small silhouette variations; decorative veins are flat/non-interactive. Clipped mineral, landing pod, signal and suit lighting stays on the asteroid deck and disappears from mined outcrops. The cinematic asteroid, flight label and location readout follow the charted sector. Reduced-motion preferences suppress incidental background drift and new light pulsing. This is visual variation of the existing map, not new caves, destinations, resources, obstacles or rules.
