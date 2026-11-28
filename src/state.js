@@ -87,7 +87,8 @@ export function sanitize(raw, now = Date.now()) {
   }
   s.eggWarmth = Math.min(3, nonNegInt(raw.eggWarmth));
   s.courierStage = Math.min(3, nonNegInt(raw.courierStage));
-  s.swarmCount = Math.min(99, nonNegInt(raw.swarmCount));
+  // No artificial ceiling (older builds clamped to 99); just a sanity bound against corrupt data.
+  s.swarmCount = Math.min(1e6, nonNegInt(raw.swarmCount));
   s.swarmsCleared = Math.min(s.swarmCount, nonNegInt(raw.swarmsCleared));
   s.eggShield = Math.min(EGG_SHIELD, Math.max(1, nonNegInt(raw.eggShield, EGG_SHIELD)));
   // An interrupted swarm is abandoned; the next one arrives shortly after reopening.
@@ -102,8 +103,8 @@ export function sanitize(raw, now = Date.now()) {
       if (!d || typeof d.id !== 'string' || !/^x\d+$/.test(d.id)) continue;
       if (tileAt(d.x, d.y) !== FLOOR || machineAt(d.x, d.y) || !roomAt(d.x, d.y)) continue;
       if (!passable(s, d.x, d.y)) continue; // also rejects duplicates and cleared-debris overlaps
-      const scrap = Math.min(3, Math.max(1, nonNegInt(d.scrap, 1)));
-      s.spawned.push({ id: d.id, x: d.x, y: d.y, scrap, big: scrap === 3 });
+      const scrap = Math.min(20, Math.max(1, nonNegInt(d.scrap, 1))); // up to 3 + the rank bonus
+      s.spawned.push({ id: d.id, x: d.x, y: d.y, scrap, big: scrap >= 3 });
     }
   }
   s.introSeen = raw.introSeen === true;

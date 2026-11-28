@@ -35,7 +35,7 @@ export const trackById = id => UPGRADE_TRACKS.find(u => u.id === id);
 export const stationRank = s => UPGRADE_TRACKS.reduce((n, u) => n + level(s, u.id), 0);
 export function upgradeCost(track, lvl) {
   const cost = {};
-  for (const [k, v] of Object.entries(track.base)) cost[k] = Math.round(v * Math.pow(track.growth, lvl));
+  for (const [k, v] of Object.entries(track.base)) cost[k] = Math.round(v * (1 + lvl) * (1 + track.quad * lvl));
   return cost;
 }
 /** Why a track can't be bought right now (ignoring cost), or null if it can. */
@@ -81,9 +81,14 @@ function buyUpgrade(s, id, at, events) {
 // Upgrade-aware tuning
 export const hopperCap = s => HOPPER_CAP + 4 * level(s, 'recycler');
 export const recycleInterval = s => RECYCLE_INTERVAL / (1 + 0.25 * level(s, 'recycler'));
+/** Output that grows with progression, so late upgrade costs stay reachable (see README economy notes). */
+export const junkBonus = s => Math.floor(stationRank(s) / 8);
+export const recycleYield = s => 1 + Math.floor(level(s, 'recycler') / 3);
 export const craftTime = s => CRAFT_TIME / (1 + 0.25 * level(s, 'fab'));
 export const droneSpeed = s => DRONE_SPEED * (1 + 0.2 * level(s, 'drones'));
 export const droneWork = s => DRONE_WORK / (1 + 0.2 * level(s, 'drones'));
+/** 0..1 progress of a drone's current salvage/collect job; the renderer's gripper animation uses this. */
+export const droneWorkProgress = (s, d) => Math.max(0, Math.min(1, d.work / droneWork(s)));
 export const maxDrones = s => MAX_DRONES + level(s, 'berths');
 export const maxOxygen = s => BASE_OXYGEN + 20 * level(s, 'oxygen');
 export const turretMultiplier = s => 1 + 0.5 * level(s, 'arc');
@@ -348,7 +353,7 @@ export function tick(s, dt, { offline = false } = {}) {
     s.hopperTimer += dt;
     while (s.hopperTimer >= interval && s.hopper < cap) {
       s.hopperTimer -= interval;
-      s.hopper += 1;
+      s.hopper = Math.min(cap, s.hopper + recycleYield(s));
       events.push({ type: 'hopper', at: targetPos({ type: 'machine', id: 'recycler' }) });
     }
     if (s.hopper >= cap) s.hopperTimer = 0;
@@ -457,11 +462,15 @@ export function objectiveProgress(s) {
     case 'bond': return 'Launch from the Survey Shuttle with Lumen';
     case 'courier': { const st = COURIER_STAGES[s.courierStage]; return st ? `${s.courierStage}/${COURIER_STAGES.length} · ${st.name}: ${need(st.cost)}` : 'Ready'; }
     case 'goals': {
-      const t = openTracks(s)[0], u = nextUnlock(s);
-      const next = t ? `Next: ${t.name} Lv ${level(s, t.id) + 1} (${costText(nextCost(s, t))})` : 'Every open track is maxed';
+      const r = recommendUpgrade(s), u = nextUnlock(s);
+      if (r.maxed) return `Rank ${stationRank(s)} · Every system is at its maximum level. Keep repelling swarms and exploring KX-7. Next-tier upgrades are planned for a future update.`;
+      const next = `Next: ${r.track.name} Lv ${level(s, r.track.id) + 1} (${r.affordable ? costText(r.cost) : `need ${missingText(s, r.cost)} more`})`;
       return `Rank ${stationRank(s)} · ${next}${u ? ` · Rank ${u.unlockRank} unlocks ${u.name}` : ''}`;
     }
-    case 'research': { const t = openTracks(s)[0]; return t ? `${t.name}: ${need(nextCost(s, t))}` : need({ scrap: 6 }); }
+    case 'research': {
+      const r = recommendUpgrade(s);
+      return r.track ? `${r.track.name}: ${need(r.cost)}` : need({ scrap: 6 });
+    }
     default: return 'Station stable';
   }
 }
@@ -488,16 +497,18 @@ export function objectiveTarget(s, from = s.player) {
   if (s.scene === 'asteroid') {
     const ex = s.expedition;
     const pod = { type: 'pod', id: 'pod' };
-    if (!ex || ex.o2 < LOW_OXYGEN) return pod;
+    if (!ex || ex.o2 < LOW_OXYGEN / 2) return pod;
     if (!s.flags.egg) return { type: 'egg', id: 'egg' };
+    // Keep mining while there's oxygen to reach the next outcrop, work it, and still walk back to the pod.
+    const walk = (a, b) => (Math.abs(a.x - b.x) + Math.abs(a.y - b.y)) * 1.35 / 3.2;
     let best = null, bestD = Infinity;
     for (const n of AST.nodes) {
       if (ex.mined.includes(n.id)) continue;
       const d = Math.abs(n.x - from.x) + Math.abs(n.y - from.y);
       if (d < bestD) { bestD = d; best = n; }
     }
-    // Head home once the pack has enough for the next upgrade (or everything is mined)
-    return best && ex.haul < 8 ? { type: 'node', id: best.id } : pod;
+    const reserve = 6; // seconds of safety margin
+    return best && ex.o2 > walk(from, best) + 0.9 + walk(best, AST.pod) + reserve ? { type: 'node', id: best.id } : pod;
   }
   const o = OBJECTIVES[objectiveIndex(s)];
   const machine = id => ({ type: 'machine', id });
@@ -529,7 +540,7 @@ export function objectiveTarget(s, from = s.player) {
     }
     case 'hatch': return canAfford(s, FEED_COST) ? { type: 'nest', id: 'nest' } : machine('shuttle');
     case 'bond': return machine('shuttle');
-    case 'goals': return upgradeGoal(s, from, machine, getParts);
+    case 'goals': return recommendUpgrade(s, from).target;
     case 'courier': {
       const st = COURIER_STAGES[s.courierStage];
       if (!st || canAfford(s, st.cost)) return machine('courier');
@@ -537,7 +548,7 @@ export function objectiveTarget(s, from = s.player) {
       if ((st.cost.scrap || 0) > s.scrap) return scrapSource(s, from);
       return machine('shuttle'); // crystals come from KX-7
     }
-    case 'research': return upgradeGoal(s, from, machine, getParts);
+    case 'research': return recommendUpgrade(s, from).target;
     default: return null;
   }
 }
@@ -683,8 +694,8 @@ function drift(s, dt, events) {
     s.driftTimer -= DRIFT_INTERVAL;
     const spot = findDriftSpot(s);
     if (!spot) break;
-    const scrap = 1 + Math.floor(Math.random() * 3);
-    const d = { id: `x${s.nextDebrisId++}`, x: spot.x, y: spot.y, scrap, big: scrap === 3 };
+    const scrap = 1 + Math.floor(Math.random() * 3) + junkBonus(s);
+    const d = { id: `x${s.nextDebrisId++}`, x: spot.x, y: spot.y, scrap, big: scrap >= 3 };
     s.spawned.push(d);
     events.push({ type: 'drift', at: { x: d.x, y: d.y } });
   }
@@ -897,18 +908,34 @@ export function upgradeOptions(s, m) {
       label: `${t.name} · Lv ${lvl}${lvl >= t.max ? ' (max)' : ` → ${lvl + 1}`}`,
       meta: blocked ? blocked : `${t.desc} Cost: ${costText(cost)}.`,
       enabled: !blocked && canAfford(s, cost),
+      recommended: recommendUpgrade(s).track?.id === t.id,
     };
   });
 }
 
-/** Points the beacon at the best next upgrade, or at what to gather for it. */
-function upgradeGoal(s, from, machine, getParts) {
-  const open = openTracks(s);
-  if (!open.length) return isRestored(s, 'lab') ? machine('shuttle') : machine('lab');
-  const ready = open.find(t => canAfford(s, nextCost(s, t)));
-  if (ready) return machine(ready.machine);
-  const cost = nextCost(s, open[0]);
-  if ((cost.parts || 0) > s.parts) return getParts(cost.parts, cost.scrap || 0) || scrapSource(s, from);
-  if ((cost.scrap || 0) > s.scrap) return scrapSource(s, from);
-  return machine('shuttle'); // crystals come from KX-7
+/**
+ * The single upgrade recommendation shared by the objective card, the gold beacon and the card highlight.
+ * Prefers the cheapest affordable open track; otherwise the cheapest open track plus a feasible route to
+ * its first missing resource. Returns { track, cost, affordable, target, missing } or { maxed: true, target: null }.
+ */
+export function recommendUpgrade(s, from = s.player) {
+  const open = openTracks(s); // already sorted cheapest first
+  if (!open.length) {
+    const maxed = UPGRADE_TRACKS.every(t => level(s, t.id) >= t.max);
+    if (maxed) return { maxed: true, track: null, target: null };
+    // Something is locked behind a prerequisite: restore the Research Bench or fly for crystals.
+    return { track: null, target: isRestored(s, 'lab') ? { type: 'machine', id: 'shuttle' } : { type: 'machine', id: 'lab' } };
+  }
+  const machineTarget = t => ({ type: 'machine', id: t.machine });
+  const affordable = open.find(t => canAfford(s, nextCost(s, t)));
+  if (affordable) return { track: affordable, cost: nextCost(s, affordable), affordable: true, target: machineTarget(affordable), missing: null };
+  const track = open[0], cost = nextCost(s, track);
+  const missing = ['parts', 'scrap', 'crystals'].find(k => (cost[k] || 0) > (s[k] || 0));
+  let target;
+  if (missing === 'parts') {
+    const fab = isRestored(s, 'fabricator') && (s.craft.queue > 0 || canAfford(s, CRAFT_COST));
+    target = fab ? { type: 'machine', id: 'fabricator' } : scrapSource(s, from);
+  } else if (missing === 'scrap') target = scrapSource(s, from);
+  else target = { type: 'machine', id: 'shuttle' }; // crystals come from KX-7 (and swarms)
+  return { track, cost, affordable: false, target: target || { type: 'machine', id: 'shuttle' }, missing };
 }
