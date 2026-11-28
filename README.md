@@ -6,6 +6,42 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## 0.9.9.1: Objective fix
+
+- Later expeditions no longer switch the objective card back to "Follow the signal". That story step now stays done once the egg is home.
+
+## Visual pass 0.9.9: Action feedback and combat polish
+
+Mining strikes emit angular crystal chips and local contact sparks at the two existing pickaxe contact phases. Salvage emits metal fragments, repair work emits welding sparks, and completed systems show a short alignment sweep. The work ring follows the actual confirmed action timer. Resource tags are readable screen-space labels using the real event amounts, with expedition haul distinguished from banked crystals and nearby matching gains combined. Recycler cycle feedback does not imply an inventory award. Arc hits briefly accent the affected mite; defeated mites and drone pickups receive separate visual cues. Transient effect queues are bounded, offscreen particles culled, and scene transitions/restarts clear old effects before new events. Reduced motion limits particles and suppresses camera shake. No action costs, timings, combat rules or save structures change.
+
+## Visual pass 0.9.8: KX-7 geological survey
+
+The current asteroid footprint has four visual geological bands, at charted sector levels 0/5/15/30 (displayed sectors 1/6/16/31): Dust Shelf, Basalt Rifts, Violet Geodes and Luminous Fractures. Rock shelves deepen, exposed layers and floor fractures become more prominent, and existing boulders show columnar or geode faces. The seven real mineral outcrops remain recognizable violet crystals with small silhouette variations; decorative veins are flat/non-interactive. Clipped mineral, landing pod, signal and suit lighting stays on the asteroid deck and disappears from mined outcrops. The cinematic asteroid, flight label and location readout follow the charted sector. Reduced-motion preferences suppress incidental background drift and new light pulsing. This is visual variation of the existing map, not new caves, destinations, resources, obstacles or rules.
+
+## Visual pass 0.9.7: Cinematic arrival and survey flights
+
+The opening retains its five beats and duration, with added hull plating, detailed exterior station modules, a revised cockpit and a physically anchored courier nose-to-port impact at the existing sound cue. The M-12's shared hull remains recognizable in the Access Port. Survey flights retain their 2.4-second duration but now show departure, cruise and final approach, detailed KX-7 terrain, a shared station exterior, continuous shuttle motion and flight telemetry. Wide opening layouts reserve a separate caption area. Reduced-motion preferences suppress incidental camera shake and star drift. The aftermath text now describes the courier as disabled, consistent with its later repair. All scene transitions, save handling, skip controls and simulation pauses remain unchanged.
+
+## Visual pass 0.9.6: Flight console and station telemetry
+
+A compact, labelled resource console includes power utilization, oxygen remaining, current location and station rank. The gold flight directive can be expanded or collapsed with a dedicated control; selecting an object on a narrow screen collapses it to keep more deck visible. A scrollable inspection panel keeps its primary action separate from upgrade cards, which display level, progress, actual next cost, resource shortages and the existing recommendation. The Station button opens a read-only live deck schematic derived from room and door coordinates, with power/access states, current room, rank, repaired systems and production/defense readings. Simulation continues while the overview is open; it closes on scene changes. Keyboard confirmation uses the enabled primary action, while focused buttons keep native activation. No gameplay, economy, collision or save changes.
+
+## Visual pass 0.9.5: Station atmosphere and restoration lighting
+
+Each of the eight station rooms has a distinct powered color, two mounted service lamps and live instrument panels. Unpowered accessible areas retain dim amber emergency lights; restored rooms ease into steady, colored illumination with staggered lamp warm-up. Inset deck power conduits carry slow traveling highlights when powered. Soft light pools and machine bounce illumination are clipped to room floors beneath the characters and objects. Localized ventilation vapor and grime fade as each room's primary system is repaired (the M-12 uses its final repair stage). The wall fixtures inherit the existing occlusion fade. New ambient movement respects the device's reduced-motion setting at renderer creation. No changes to gameplay, collision, power allocation, saves or expedition art.
+
+## Visual pass 0.9.4: Defenses, drones, courier and Lumen
+
+Arc turrets grow a larger pedestal, capacitor banks and induction rings with local turret upgrades and arc research at levels 3/6/10. Electrical effects originate at the upgraded emitter and follow real zap events. Drones retain the same ivory/orange silhouette but gain wider armored rotors, reinforced shells and upgraded sensor lights at thruster milestones. The M-12 retains the opening's silhouette, with exposed crash damage, visible hull patches, restored engine housings and a violet attuned navigation core. Sector levels 5/15/30 add survey sensors; parked engines no longer fire exhaust inside the station. Lumen develops larger translucent fins, extra tendrils, glowing markings and crown filaments at bond levels 3/6/10, in both station and expedition scenes. Its pulse is drawn at the engineer's gameplay position using the existing pulse range. These are presentation-only changes.
+
+## Visual pass 0.9.3: Industrial processing and manufacturing
+
+The recycler and fabricator now evolve at levels 3, 6 and 10. The recycler gains a taller storage hopper, compression teeth, powered feed conveyor, additional rollers and an optical sorting head. Stored metal and the fill gauge reflect actual hopper capacity; processing stops when the hopper is full. The fabricator gains reinforced rails, material feeds, an articulated second tool head and an inspection scanner, with a single part visibly taking shape during production. The tool motion, progress ring and conveyor use actual production timing from the existing rules. Both machines retain their damaged and idle states, original footprint, gameplay and save compatibility.
+
+## Visual pass 0.9.2: Reactor and drone dock progression
+
+The repaired reactor evolves at output levels 3, 6 and 10, with taller containment vessels, extra circulation lines, armoured cooling modules, circulating plasma and a high-tier induction crown. The drone dock installs a rear expansion rail and one additional magnetic socket for each purchased berth, for three to six sockets. Lit sockets show commissioned drones, not physical occupancy; empty sockets indicate unused capacity. Thruster upgrades at levels 3, 6 and 10 add controller modules and animated charge indicators. All artwork uses the existing upgrade levels and capacity helpers, fits the same machine locations and leaves gameplay, timing and saves unchanged.
+
 ## Visual pass 0.7.2: Full-height bulkheads
 
 All station walls are now 58 pixels tall in world-space art units, with 66-pixel pressure doors, reinforced horizontal rails, thicker headers and larger door panels. Foreground walls and door frames smoothly become translucent when their projected silhouettes would obstruct the engineer; other walls remain solid. Faded structures retain base outlines and door status lights. Transparent upper door panels no longer intercept taps behind them, while the lower frame remains selectable. This is a presentation change; room layout, collision, door locks and saves are unchanged.

@@ -9,7 +9,7 @@ export const INTRO_BEATS = [
   { id:'impact', duration:3.8, label:'04 / EMERGENCY LANDING', title:'Brace for impact',
     speaker:'FLIGHT COMPUTER', line:'Guidance lost. Collision imminent. Brace!' },
   { id:'aftermath', duration:5.2, label:'05 / STRANDED', title:'No crew. No way home.',
-    speaker:'SUIT TELEMETRY', line:'Pressure holding. Personal craft beyond repair. Station main power offline. No crew detected.' },
+    speaker:'SUIT TELEMETRY', line:'Pressure holding. Personal craft disabled. Station main power offline. No crew detected.' },
 ];
 export const INTRO_DURATION = INTRO_BEATS.reduce((n,b)=>n+b.duration,0);
 export function introMoment(elapsed){

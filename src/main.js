@@ -4,9 +4,9 @@ import { load, save, clear, newState } from './state.js';
 import { findPath, pathToAdjacent, isAdjacent, passable, roomAt } from './map.js';
 import {
   interact, tick, syncDoors, applyOffline, workTime, targetPos, isInteractive,
-  objectiveTarget, roomLit, currentObjective, describe,
+  objectiveTarget, roomLit, currentObjective, describe, level,
 } from './systems.js';
-import { createRenderer } from './render.js?v=100';
+import { createRenderer, sectorArt, miningContacts, feedbackPalette } from './render.js?v=100';
 import { createWalkRig, advanceWalk } from './gait.js?v=100';
 import { createUI } from './ui.js?v=100';
 import { sfx, unlock, isMuted, setMuted } from './audio.js?v=100';
@@ -39,7 +39,7 @@ function makeEngineer(tile) {
 
 const renderer = createRenderer(canvas);
 const ui = createUI({
-  onAction: () => { if (!opening && !travel && selection && !busyWith(selection)) useTarget(selection); },
+  onAction: () => { if (!opening && !travel && selection && !busyWith(selection)) useTarget({ type: selection.type, id: selection.id }); },
   onDeselect: () => { cancelAction(); selection = null; },
   onToggleSound: () => { setMuted(!isMuted()); ui.setSound(!isMuted()); },
   onRestart: restart,
@@ -53,6 +53,7 @@ ui.setSound(!isMuted());
 // ---------- persistence ----------
 function persist() { state.player = { ...eng.tile }; save(storage, state); dirty = false; }
 function restart() {
+  renderer.fx.clearEffects();
   clear(storage);
   state = newState();
   Object.assign(eng, makeEngineer(state.player));
@@ -67,6 +68,7 @@ function restart() {
 
 // ---------- opening / presentation ----------
 function beginOpening(replay=false){
+  renderer.fx.clearEffects();
   opening=createIntro();
   opening.replay=replay;
   if(replay){opening.previewState=newState();opening.previewEng=makeEngineer(opening.previewState.player);}
@@ -242,13 +244,14 @@ function startWork(target) {
 function syncScene() {
   if (state.scene === lastScene) return;
   lastScene = state.scene;
+  renderer.fx.clearEffects();
   Object.assign(eng, makeEngineer(state.player));
   selection = null; lastRoom = null;
   renderer.snap();
   persist(); // even emergency recall is saved at the destination before the film
   travel = { destination: state.scene, elapsed: 0 };
-  travelTitle.textContent = state.scene === 'asteroid' ? 'Asteroid KX-7' : 'Hollow Orbit';
-  travelSub.textContent = state.scene === 'asteroid' ? 'Outbound · survey flight' : 'Inbound · returning to Launch Bay';
+  travelTitle.textContent = state.scene === 'asteroid' ? 'KX-7 · Sector '+(level(state,'sector')+1) : 'Hollow Orbit';
+  travelSub.textContent = state.scene === 'asteroid' ? 'Outbound · '+sectorArt(level(state,'sector')).name : 'Inbound · returning to Launch Bay';
   travelOverlay.hidden = false;
   document.body.classList.add('in-transit');
   ui.update(state, null);
@@ -259,7 +262,7 @@ function finishTravel() {
   travelOverlay.hidden = true;
   document.body.classList.remove('in-transit');
   renderer.snap();
-  if (state.scene === 'asteroid') ui.banner('Asteroid KX-7', `Oxygen ${Math.round(state.expedition.o2)} seconds`);
+  if (state.scene === 'asteroid') ui.banner('KX-7 · Sector '+(level(state,'sector')+1),sectorArt(level(state,'sector')).name+' · O₂ '+Math.round(state.expedition.o2)+'s');
   else ui.banner('Hollow Orbit', 'Launch Bay');
   ui.update(state, null);
   canvas.focus({ preventScroll: true });
@@ -268,7 +271,7 @@ travelSkip.addEventListener('click', finishTravel);
 function renderTravelFrame(t, dt) {
   if (!travel) return false;
   travel.elapsed = Math.min(TRAVEL_SECONDS, travel.elapsed + dt);
-  renderer.drawTravel(t, travel.elapsed / TRAVEL_SECONDS, travel.destination);
+  renderer.drawTravel(t, travel.elapsed / TRAVEL_SECONDS, travel.destination,reducedOpening(),level(state,'sector'));
   if (travel.elapsed >= TRAVEL_SECONDS) finishTravel();
   requestAnimationFrame(frame);
   return true;
@@ -279,7 +282,7 @@ function resolve(target) {
   const result = interact(state, target);
   syncScene();
   handleEvents(result.events);
-  handleEvents(syncDoors(state));
+  handleEvents(syncDoors(state),'station');
   ui.toast(result.message, result.ok ? 'good' : 'error');
   // Leave the card up for a moment so the result can be read, then tidy it away.
   if (sameTarget(selection, target) && (!isInteractive(state, target) || (result.ok && !describe(state, target)?.repeatable))) {
@@ -334,19 +337,17 @@ function updateWork(dt) {
   if (eng.work.target.type === 'node') {
     // Match the two pickaxe downstrokes in render.js, not a continuous torch spray.
     const progress = eng.work.t / eng.work.dur;
-    for (const strike of [.335, .835]) {
-      if (before < strike && progress >= strike) {
-        const p = targetPos(eng.work.target, state);
-        if (p) { renderer.fx.burst(p, '#d7b8ff', 7); renderer.fx.burst(p, '#f1e1ff', 3); renderer.fx.addShake(1.5); }
-        sfx.work();
-      }
+    for (const strike of miningContacts(before,progress)) {
+      const p=targetPos(eng.work.target,state);
+      if(p)renderer.fx.miningImpact(p);
+      sfx.work();
     }
   } else {
     workFx -= dt;
     if (workFx <= 0) {
       workFx = 0.09;
       const p = targetPos(eng.work.target, state);
-      if (p) renderer.fx.burst(p, eng.work.target.type === 'debris' ? '#ffd58a' : '#9ff7ff', 2);
+      if(p)renderer.fx.burst(p,eng.work.target.type==='debris'?feedbackPalette.scrap:feedbackPalette.repair,2,eng.work.target.type==='debris'?'metal':'weld');
       sfx.work();
     }
   }
@@ -359,30 +360,32 @@ const DOOR_MESSAGES = {
   comms: 'Comms Deck pressure lock released, to the north of the solar gallery.',
   drones: 'The Drone Bay doors grind open, south of the reactor.',
 };
-function handleEvents(events) {
+function handleEvents(events,world=state.scene) {
   for (const e of events) {
+    // Station automation continues while away, but its world-space art must
+    // not be drawn at the same coordinates on the asteroid.
+    if(world!==state.scene&&(e.at||e.from))continue;
     switch (e.type) {
       case 'gain':
-        if (e.mite) { renderer.fx.burst(e.at, '#b080ff', 12); renderer.fx.floater(e.at, '+1 ⬡', '#ffd58a'); break; }
-        if (e.drone) { renderer.fx.floater(e.at, `+${e.amount} ⬡`, '#ffd58a'); sfx.drone(); break; }
-        {
-          const look = { parts: ['⚙︎', '#a9d4ff'], crystals: ['✦', '#c9a0ff'], scrap: ['⬡', '#ffd58a'] }[e.res] || ['', '#fff'];
-          if (!e.at) break;
-          renderer.fx.floater(e.at, `+${e.amount} ${look[0]}`, look[1]);
-          renderer.fx.burst(e.at, look[1], 10);
-          e.res === 'scrap' ? sfx.gain() : sfx.part();
-        }
+        if(!e.at)break;
+        renderer.fx.gain(e.at,e.res==='crystals'&&state.scene==='asteroid'?'haul':e.res,e.amount);
+        if(e.mite){renderer.fx.accent(e.at,'hit',feedbackPalette.danger);break;}
+        if(e.drone){sfx.drone();break;}
+        e.res==='scrap'?sfx.gain():sfx.part();
         break;
       case 'restore':
-        renderer.fx.ring(e.at); renderer.fx.burst(e.at, '#8ff5e1', 24); renderer.fx.addShake(3);
+        renderer.fx.repairComplete(e.at);
         sfx.restore();
         break;
       case 'power':
-        renderer.fx.floater(e.at, `+${e.amount} ⚡︎`, '#7ff3dc'); renderer.fx.addShake(7);
+        renderer.fx.gain(e.at,'power',e.amount);
         sfx.power();
         break;
+      case 'hopper':
+        renderer.fx.accent(e.at,'hopper',feedbackPalette.scrap);
+        break;
       case 'door':
-        renderer.fx.ring(e.at, '#9fc4ff'); sfx.door();
+        renderer.fx.ring(e.at, '#9fc4ff'); renderer.fx.accent(e.at,'restore','#9fc4ff'); sfx.door();
         if (DOOR_MESSAGES[e.id]) setTimeout(() => ui.toast(DOOR_MESSAGES[e.id], 'good'), 2600);
         break;
       case 'error': sfx.error(); break;
@@ -396,14 +399,14 @@ function handleEvents(events) {
         renderer.fx.burst(e.at, '#f2deff', 40); renderer.fx.ring(e.at, '#e9d8ff'); renderer.fx.addShake(6); sfx.complete();
         setTimeout(() => ui.showHatch(e.species || 'lumen'), 1800);
         break;
+      case 'lumenPulse': renderer.fx.lumenPulse(); sfx.zap(); break;
       case 'ventHit': renderer.fx.burst(e.at, '#ffb35c', 24); renderer.fx.addShake(7); sfx.error(); ui.toast('Vent eruption! Scalding gas cost you 8 seconds of oxygen.', 'error'); break;
       case 'shieldUp': renderer.fx.burst(e.at, '#7fe8e0', 8); break;
       case 'bond': renderer.fx.ring(e.at, '#e9d8ff'); renderer.fx.burst(e.at, '#d7b8ff', 16); sfx.part(); break;
-      case 'lumenPulse': renderer.fx.lumenPulse(); sfx.zap(); break;
       case 'eggHit': renderer.fx.hitEgg(); renderer.fx.burst(e.at, '#ff6b88', 8); sfx.error(); break;
       case 'swarm': renderer.fx.ring(e.at, '#b080ff'); renderer.fx.addShake(6); sfx.alarm(); break;
       case 'drift': renderer.fx.ring(e.at, '#ffd58a'); renderer.fx.burst(e.at, '#ffd58a', 8); break;
-      case 'droneGrab': renderer.fx.burst(e.at, '#ffd58a', 6); renderer.fx.ring(e.at, '#8ce7d2'); sfx.drone(); break;
+      case 'droneGrab': renderer.fx.burst(e.at, feedbackPalette.scrap, 6,'metal'); renderer.fx.ring(e.at, '#8ce7d2'); sfx.drone(); break;
       case 'craftQueued': renderer.fx.burst(e.at, '#9ff7ff', 6); break;
       case 'complete':
         if (!state.completeSeen) {
@@ -435,6 +438,8 @@ window.addEventListener('keydown', e => {
   if (opening) { if(e.key==='Escape'&&opening.phase!=='briefing'){e.preventDefault();openingBriefing();} return; }
   if (travel) { if (e.key === 'Escape') { e.preventDefault(); finishTravel(); } return; }
   if (ui.modalOpen()) return;
+  // Native button activation must not also confirm the selected world target.
+  if (e.target?.closest?.('button, .insp-scroll') && e.key !== 'Escape') return;
   const dir = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0] }[e.key];
   if (dir) {
     e.preventDefault();
@@ -442,7 +447,7 @@ window.addEventListener('keydown', e => {
     const next = { x: from.x + dir[0], y: from.y + dir[1] };
     if (passable(state, next.x, next.y)) { selection = null; walkTo(next); }
   } else if ((e.key === 'Enter' || e.key === ' ') && selection) {
-    e.preventDefault(); if (!busyWith(selection)) useTarget(selection);
+    e.preventDefault(); if (!busyWith(selection)) ui.confirmPrimary();
   } else if (e.key === 'Escape') { cancelAction(); selection = null; }
 });
 
@@ -470,9 +475,10 @@ function frame(t) {
   updateWork(dt);
   if (renderTravelFrame(t, 0)) return;
   updateMovement(dt);
-  handleEvents(tick(state, dt));
+  const frameEvents=tick(state,dt);
   syncScene();
-  handleEvents(syncDoors(state));
+  handleEvents(frameEvents,'station');
+  handleEvents(syncDoors(state),'station');
   if (renderTravelFrame(t, 0)) return;
 
   const room = state.scene === 'station' ? roomAt(eng.tile.x, eng.tile.y) : null;

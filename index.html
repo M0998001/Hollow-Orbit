@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#070b19" />
   <meta name="description" content="Hollow Orbit: reclaim a derelict space station one repair at a time." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -20,23 +20,31 @@
   <canvas id="game" aria-label="Station deck. Tap the floor to walk; tap debris, machines or doors to interact." tabindex="0"></canvas>
 
   <div class="hud">
-    <header class="topbar" id="topbar">
-      <div class="brand">HOLLOW <b>ORBIT</b><small>1.0</small></div>
-      <div class="resources">
-        <div class="chip" id="chipScrap" title="Scrap"><i>⬡</i><b id="scrap">0</b></div>
-        <div class="chip" id="chipParts" title="Parts"><i>⚙︎</i><b id="parts">0</b></div>
-        <div class="chip crystals" id="chipCrystals" title="Crystals" hidden><i>✦</i><b id="crystals">0</b></div>
-        <div class="chip power" id="chipPower" title="Power in use / available"><i id="powerIcon">⚡︎</i><b id="power">0/0</b></div>
-      </div>
-      <button class="icon-btn" id="menuBtn" type="button" aria-label="Menu">☰</button>
-    </header>
-
-    <section class="objective" id="objective" aria-live="polite">
-      <div class="obj-kicker"><span>OBJECTIVE</span><span id="objStep">1 / 6</span></div>
-      <div class="obj-title" id="objTitle">Restart the reactor</div>
-      <div class="obj-detail" id="objDetail"></div>
-      <div class="obj-progress" id="objProgress"></div>
-    </section>
+    <div class="top-stack" id="topStack">
+      <header class="topbar" id="topbar">
+        <div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="10" fill="none" stroke="currentColor" stroke-width="2"/><ellipse cx="16" cy="16" rx="15" ry="5" transform="rotate(-35 16 16)" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="24" cy="9" r="2.3" fill="currentColor"/></svg></span><span>HOLLOW <b>ORBIT</b><small>1.0</small><span class="location" id="location">REACTOR CORE</span></span></div>
+        <div class="resources" aria-label="Resources">
+          <div class="chip" id="chipScrap"><i aria-hidden="true">⬡</i><span><small>Scrap</small><b id="scrap">0</b></span></div>
+          <div class="chip" id="chipParts"><i aria-hidden="true">⚙︎</i><span><small>Parts</small><b id="parts">0</b></span></div>
+          <div class="chip crystals" id="chipCrystals" hidden><i aria-hidden="true">✦</i><span><small>Crystals</small><b id="crystals">0</b></span></div>
+          <div class="chip power" id="chipPower" title="Power in use / capacity"><i id="powerIcon" aria-hidden="true">⚡︎</i><span><small id="powerLabel">Power</small><b id="power">0/0</b></span><div class="resource-meter" aria-hidden="true"><span id="powerMeter"></span></div></div>
+        </div>
+        <div class="top-actions">
+          <button class="icon-btn overview-btn" id="overviewBtn" type="button" aria-label="Station overview" title="Station overview"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="M10 6.5h4M6.5 10v4M17.5 10v4M10 17.5h4"/></svg><span>Station</span></button>
+          <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Menu"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+        </div>
+      </header>
+      <section class="objective" id="objective" aria-labelledby="objTitle">
+        <button id="objToggle" class="obj-toggle" type="button" aria-expanded="true" aria-controls="objBody">
+          <span class="obj-kicker"><span><span class="obj-marker" aria-hidden="true">◆</span> FLIGHT DIRECTIVE</span><span id="objStep">1 / 6</span></span>
+          <span class="obj-title" id="objTitle" aria-live="polite">Restart the reactor</span><span class="obj-progress" id="objProgress"></span><span class="obj-chevron" aria-hidden="true">⌄</span>
+        </button>
+        <div id="objBody" class="obj-body">
+          <div class="obj-detail" id="objDetail"></div>
+          <progress id="objMeter" max="1" value="0" aria-label="Story milestone progress"></progress>
+        </div>
+      </section>
+    </div>
 
     <div class="banner" id="banner" aria-hidden="true"><span id="bannerName"></span><small id="bannerSub"></small></div>
 
@@ -44,14 +52,18 @@
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
       <section class="inspector" id="inspector" hidden>
         <div class="insp-head">
-          <span class="insp-kind" id="inspKind">SYSTEM</span>
+          <div class="insp-heading"><span class="insp-kind" id="inspKind">SYSTEM</span><h2 id="inspTitle"></h2></div>
           <button class="insp-close" id="inspClose" type="button" aria-label="Close">✕</button>
         </div>
-        <h2 id="inspTitle"></h2>
-        <p id="inspDesc"></p>
-        <div class="insp-meta" id="inspMeta"></div>
-        <button class="action" id="inspAction" type="button"></button>
-        <div class="insp-upgrades" id="inspUpgrades" hidden></div>
+        <div class="insp-scroll" id="inspScroll" tabindex="0" aria-label="Selected object details">
+          <p id="inspDesc"></p>
+          <div class="insp-meta" id="inspMeta"></div>
+          <section class="upgrade-section" id="upgradeSection" hidden aria-label="System upgrades">
+            <div class="upgrade-heading"><span>ENGINEERING UPGRADES</span><span id="upgradeCount"></span></div>
+            <div class="insp-upgrades" id="inspUpgrades"></div>
+          </section>
+        </div>
+        <div class="insp-footer"><button class="action" id="inspAction" type="button"></button></div>
       </section>
     </div>
   </div>
@@ -82,6 +94,21 @@
     </div>
     <button id="travelSkip" class="travel-skip" type="button">Skip flight <span aria-hidden="true">››</span></button>
   </section>
+
+  <div class="sheet overview-sheet" id="overview" role="dialog" aria-modal="true" aria-labelledby="overviewTitle" hidden>
+    <div class="sheet-card overview-card">
+      <header class="overview-head"><div><div class="kicker">HOLLOW ORBIT // TELEMETRY</div><h2 id="overviewTitle">Station overview</h2></div><button id="overviewClose" type="button" class="insp-close" aria-label="Close station overview">✕</button></header>
+      <div class="overview-scroll">
+        <div class="overview-stats" id="overviewStats"></div>
+        <p class="map-caption"><span>DECK SCHEMATIC</span><span>TOP-DOWN · LIVE</span></p>
+        <div class="station-map" id="stationMap" role="group" aria-label="Station rooms and door connections"></div>
+        <div class="map-legend"><span><i class="legend-lit"></i> Powered</span><span><i class="legend-dark"></i> Unpowered</span><span><i class="legend-lock"></i> Sealed</span><span><i class="legend-here"></i> You are here</span></div>
+        <div class="overview-system-list" id="overviewSystems"></div>
+        <p class="overview-note" id="overviewNote">Live readout only. No actions are performed here.</p>
+      </div>
+      <button class="action overview-return" id="overviewReturn" type="button">Back to game</button>
+    </div>
+  </div>
 
   <div class="sheet" id="menu" hidden>
     <div class="sheet-card">
