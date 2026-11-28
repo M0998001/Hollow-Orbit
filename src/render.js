@@ -1,7 +1,7 @@
 // Canvas renderer: isometric station, lighting, effects and hit testing.
 import { COURIER_STAGES, MAP_W, MAP_H, ROOMS, DOORS, MACHINES, CRAFT_TIME, DRONE_WORK, BREACH, EGG_SPOT, EGG_SHIELD } from './data.js';
 import { tileAt, roomAt, doorAt, isDoorOpen, liveDebris, FLOOR, WALL, DOOR, AST, AST_W, AST_H, astTileAt, machineActive } from './map.js';
-import { isRestored, roomLit, roomAccessible, powerCap, targetPos, hopperCap, mitePos, craftTime, level, droneWorkProgress, maxDrones } from './systems.js';
+import { isRestored, roomLit, roomAccessible, powerCap, targetPos, hopperCap, mitePos, craftTime, level, droneWorkProgress, maxDrones, recycleInterval, recycleYield } from './systems.js';
 
 export const TW = 64, TH = 32;
 export const WALL_H = 58, DOOR_H = 66;
@@ -10,6 +10,10 @@ const FADED_HULL_ALPHA = .12;
 // Cosmetic milestones; levels and capacity always come from the rules.
 export const machineVisualTier = (n) => n>=10?3:n>=6?2:n>=3?1:0;
 export const reactorArtHeight = (tier) => [43,50,57,64][tier];
+// Shared by machine drawings and picking. These are art extents, not collision.
+export const recyclerArtHeight = tier => [43,48,54,60][tier];
+export const fabricatorArtHeight = tier => [47,51,57,63][tier];
+export const processingPhase = (elapsed,duration) => Math.max(0,Math.min(1,elapsed/Math.max(.001,duration)));
 export function dockBerthLayout(capacity){
   // Three front sockets, then individual modules installed along the rear rail.
   return Array.from({length:capacity},(_,i)=>({x:-16+(i%3)*16,y:i<3?-11+(i%3-1)*1.4:-26+(i%3-1)*1.4,rear:i>=3,index:i}));
@@ -919,58 +923,192 @@ export function createRenderer(canvas) {
     ctx.restore();
   }
 
+  // Industrial recycler: the hopper is a storage gauge, and the crusher
+  // follows the real production cycle. Nothing moves while full or offline.
   function drawRecycler(state,m,t){
     const on=isRestored(state,m.id),p=project(m.x,m.y);
-    if(!artVisible(p,90))return;
-    ctx.save();ctx.translate(p.x,p.y);const c=eqBase(46,17,on);
-    poly([[-23,-34],[-9,-41],[23,-30],[10,-23]],c.top,equipmentInk,1.1);
-    poly([[-23,-34],[10,-23],[8,-14],[-15,-22]],c.left,equipmentInk,1);
-    poly([[10,-23],[23,-30],[17,-19],[8,-14]],c.right,equipmentInk,1);
-    poly([[-17,-33],[-8,-37],[17,-30],[8,-26]],'#132631','#a0aeb0',.8);
-    if(on&&state.hopper>0){
-      const f=Math.min(1,state.hopper/hopperCap(state));
-      for(let i=0;i<Math.ceil(f*7);i++){
-        const x=-11+i*3.2,y=-33+(i%3)*1.65;
-        poly([[x,y],[x+4,y-2],[x+7,y+1],[x+2,y+3]],i%2?'#c6a376':'#9eafb3','#253541',.6);
+    const lvl=on?level(state,'recycler'):0,tier=machineVisualTier(lvl);
+    const cap=hopperCap(state),fill=on?processingPhase(state.hopper,cap):0;
+    const running=on&&state.hopper<cap,phase=running?processingPhase(state.hopperTimer,recycleInterval(state)):0;
+    const h=recyclerArtHeight(tier),top=-h+5,lip=top+15;
+    if(!artVisible(p,105))return;
+    ctx.save();ctx.translate(p.x,p.y);const c=eqBase(49,15,on),ink=equipmentInk;
+    // Braced motor housing, with two additional drive banks at high tiers.
+    eqRect(-22,-24,44,25,3,eqMetal(-22,-24,44,25,c.top,c.left,c.right),ink,1.1);
+    eqVent(-19,-17,12,13,on);
+    if(tier>=1){
+      for(const x of [-21,21]){
+        eqRect(x-3.5,top+3,7,lip-top+15,1.6,c.left,c.edge);
+        line(x-1,top+6,x-1,lip+10,c.edge,.9);
+      }
+      eqCable([[-22,-7],[-25,-14],[-25,top+10],[-19,top+5]],c.accent,2);
+    }
+    if(tier>=2){
+      eqRect(13,lip+1,11,15,2,c.right,c.edge);
+      for(let i=0;i<4;i++)line(15,lip+4+i*2.5,22,lip+4+i*2.5,c.edge,.8);
+    }
+    // Trapezoidal storage hopper gets deeper, not wider than its tile.
+    const left=-22,right=22,back=top-3,front=lip-3;
+    poly([[left,top+2],[-8,back],[right,top+6],[8,front]],'#879ca6',ink,1);
+    poly([[left,top+2],[8,front],[7,-17],[-16,-25]],c.left,ink,1);
+    poly([[8,front],[right,top+6],[18,-21],[7,-17]],c.right,ink,1);
+    const mouth=[[-17,top+3],[-8,back+4],[17,top+6],[8,front-4]];
+    poly(mouth,'#10232f',c.edge,.8);
+    // Clip visible metal to the hopper opening. The apparent pile height
+    // and gauge respond to inventory, never to fabricated visual resources.
+    ctx.save();ctx.beginPath();mouth.forEach((q,i)=>i?ctx.lineTo(...q):ctx.moveTo(...q));ctx.closePath();ctx.clip();
+    const pieces=Math.ceil(fill*12);
+    for(let i=0;i<pieces;i++){
+      const x=-14+(i%6)*5.2,y=top+10-Math.floor(i/6)*3.4+(i%3-1)*1.4;
+      poly([[x,y],[x+3,y-3],[x+7,y-1],[x+4,y+3]],i%3===0?'#c6a376':i%3===1?'#9eafb3':'#667f8b','#253541',.6);
+      line(x+1,y-1,x+3,y-2,'#d9c9ae',.55);
+    }
+    ctx.restore();
+    line(-21,top+2,8,front,c.edge,1.7);line(8,front,21,top+6,c.edge,1.25);
+    // Compression teeth and feed roller, visible through a shielded slot.
+    const cy=-17,press=running?Math.sin(Math.PI*phase)**2:0;
+    eqRect(-16,cy-5,32,14,2,'#162a36',c.edge,.8);
+    for(let i=0;i<5;i++)eqRect(-13+i*5.4,cy-3+press*3,3.7,5,1,c.top,ink,.65);
+    for(let i=0;i<5;i++)eqRect(-13+i*5.4,cy+5-press*1.6,3.7,3,1,c.left,ink,.65);
+    const rollerX=tier>=2?[-9,9]:[0];
+    for(const x of rollerX){
+      ctx.save();ctx.translate(x,-7);ctx.scale(1,.78);ctx.rotate(running?phase*Math.PI*2:0);
+      for(let i=0;i<6;i++){ctx.rotate(Math.PI/3);eqRect(-1.4,-6.3,2.8,3.6,.7,c.edge,null);}
+      ellipse(0,0,4.7,4.7,c.top,ink,.85);ellipse(0,0,1.8,1.8,c.right);ctx.restore();
+    }
+    // Added conveyor assembly, with synchronized feed marks and guards.
+    if(tier>=1){
+      eqRect(-22,-5,44,8,2,'#233944',ink);
+      eqRect(-19,-4,38,4,1,'#111e2a','#6e8794',.6);
+      ctx.save();ctx.beginPath();ctx.rect(-18,-4,36,4);ctx.clip();
+      for(let i=0;i<8;i++){
+        const x=-21+i*5+(running?phase*5:0);line(x,-4,x+2,0,c.edge,1);
+      }
+      ctx.restore();
+      for(const x of [-20,20])ellipse(x,-2,2.4,2.1,c.top,ink,.65);
+    }
+    if(tier>=3){
+      // Closed-loop optical sorting head; scanning follows the crusher.
+      eqCable([[18,top+9],[24,top+9],[24,top-4],[7,top-4]],c.edge,2);
+      eqRect(3,top-7,10,6,1.4,c.top,ink,.8);
+      eqRect(5,top-3,6,1.7,.6,'#8ef4df',null);
+      if(running){
+        const k=Math.sin(Math.PI*phase);
+        ctx.save();ctx.globalAlpha=.13+.19*k;
+        poly([[6,top-1],[10,top-1],[16,top+10],[-8,top+10]],'#7aefdc');
+        ctx.restore();
       }
     }
-    eqRect(-18,-18,26,17,2,c.right,c.edge);eqVent(-15,-15,10,10,on);
-    ctx.save();ctx.translate(4,-10);ctx.scale(1,.85);ctx.rotate(on?t*.003:0);
-    for(let i=0;i<8;i++){ctx.rotate(Math.PI/4);eqRect(-1.8,-8.3,3.6,4,1,c.edge,null);}
-    ellipse(0,0,5.4,5.4,c.top,equipmentInk);ellipse(0,0,2,2,c.right);ctx.restore();
-    eqRect(11,-19,9,15,2,c.left,c.edge);statusLight(15,-15,on,t);
-    if(!on)eqDamage(-10,-29,12,8);ctx.restore();
-    if(on&&state.hopper>0)badge(p.x,p.y-51,`⬡ ${state.hopper}`,state.hopper>=hopperCap(state)?'#ffcf7a':'#ffe6b8');
+    if(running&&phase>.68&&phase<.92){
+      const k=(phase-.68)/.24;
+      for(let i=0;i<2+tier;i++){
+        const x=(i-(1+tier)/2)*4,y=cy-2-k*(4+i%2*3);
+        line(x,y,x+(i%2?2:-2),y-2,'#ffce8a',.8);
+      }
+    }
+    // A capacity meter and per-cycle output lamps on the side panel.
+    eqRect(16,top+12,6,17,1.1,'#172c37',c.edge,.65);
+    if(fill>0)eqRect(17,top+13+15*(1-fill),4,15*fill,.5,fill>=1?'#e8b76a':'#7fdcca',null);
+    if(on){
+      const yieldNow=recycleYield(state);
+      for(let i=0;i<yieldNow;i++)ellipse(-15+i*4,5,1.2,1,fill>=1?'#dbac67':'#88e5d2');
+      ctx.font='bold 6px monospace';ctx.textAlign='right';ctx.fillStyle='#c8dce0';ctx.fillText('R'+String(lvl).padStart(2,'0'),22,9);
+    }
+    statusLight(20,-11,on,t);
+    if(!on)eqDamage(-10,top+6,12,8);
+    ctx.restore();
+    if(on&&state.hopper>0)badge(p.x,p.y-h-11,`⬡ ${state.hopper}`,state.hopper>=cap?'#ffcf7a':'#ffe6b8');
   }
+
+  // A printer gantry becomes a multi-tool production cell at higher tiers.
+  // All tools follow the same queued part's normalized production phase.
   function drawFabricator(state,m,t){
     const on=isRestored(state,m.id),busy=on&&state.craft.queue>0,p=project(m.x,m.y);
-    if(!artVisible(p,100))return;
-    ctx.save();ctx.translate(p.x,p.y);const c=eqBase(48,13,on);
-    diamond(0,-15,34,16,'#172a35',c.edge,1.2);
-    diamond(0,-15,26,11,'#314c55','#7a918e',.8);
-    for(const x of [-17,17]){
-      eqRect(x-2.7,-44,5.4,28,1.5,c.left,c.edge);line(x,-42,x,-19,'#a0afb3',.8);
+    const lvl=on?level(state,'fab'):0,tier=machineVisualTier(lvl),h=fabricatorArtHeight(tier);
+    const prog=busy?processingPhase(state.craft.progress,craftTime(state)):0;
+    const roof=-h+4,bed=-15;
+    if(!artVisible(p,115))return;
+    ctx.save();ctx.translate(p.x,p.y);const c=eqBase(49,13,on),ink=equipmentInk;
+    // Back frame and modular material feed tubes.
+    for(const x of [-18,18]){
+      eqRect(x-3.2,roof,6.4,bed-roof,1.6,eqMetal(x-4,roof,8,bed-roof,c.top,c.left,c.right),ink);
+      line(x-1,roof+4,x-1,bed-3,c.edge,1);
+      if(tier>=1){
+        eqRect(x-4.4,roof+7,8.8,11,1.3,c.right,c.edge);
+        eqCable([[x,roof+18],[x,bed-5],[x*.73,bed-2]],c.accent,1.5);
+      }
     }
-    eqRect(-20,-46,40,6,2,c.top,equipmentInk);line(-15,-43,15,-43,c.edge,1);
-    const sx=busy?Math.sin(t*.010)*9:4,ey=-35+(busy?Math.cos(t*.009)*2:0);
-    eqRect(sx-4,-45,8,8,2,c.accent);
-    line(sx,-39,sx*.72,ey,'#14232d',6);line(sx,-39,sx*.72,ey,c.edge,3.4);
-    ellipse(sx*.72,ey,3,3,c.accent,equipmentInk,.8);
-    line(sx*.72,ey,sx*.54,-25,c.edge,3.5);eqRect(sx*.54-3,-28,6,6,1,c.right,c.edge);
+    if(tier>=2){
+      eqRect(-12,roof-3,24,7,1.5,c.right,c.edge);
+      for(let i=0;i<5;i++)line(-9+i*4,roof-2,-9+i*4,roof+3,'#75959e',.8);
+    }
+    eqRect(-23,roof-1,46,7,2,c.top,ink,1.1);
+    line(-20,roof+2,20,roof+2,c.edge,1.2);
+    eqRect(-19,roof+4,38,2,.7,'#253f4e',null);
+    // Heated bed and indexed clamping jaws, all inside the existing footprint.
+    diamond(0,bed,38,18,'#142a36',c.edge,1.1);
+    diamond(0,bed,29,12,'#344d58','#8ca5aa',.75);
+    for(const x of [-1,0,1])line(x*7-5,bed-2,x*7+5,bed+3,'#1c3545',.75);
+    if(tier>=1)for(const side of [-1,1]){
+      poly([[side*12,bed-3],[side*16,bed-1],[side*13,bed+2],[side*9,bed]],c.top,ink,.65);
+      ellipse(side*14,bed-1,1,1,'#8fe0c8');
+    }
+    // Part grows as the actual work timer advances. One part, even with two heads.
     if(busy){
-      const x=sx*.54;
-      glow('#8de9ff',9,()=>{line(x,-22,x,-17,'#c8ffff',1.7);ellipse(x,-17,2.3,1.7,'#e4ffff');});
-      for(let i=0;i<3;i++){const k=(t*.007+i*.31)%1;line(x+(i-1)*k*9,-19-k*5,x+(i-1)*k*12,-19-k*7,'#ffd39a',.8);}
-      diamond(0,-17,8+Math.max(0,Math.min(1,state.craft.progress/craftTime(state)))*11,5,'#9bb4bb','#354c57',.7);
-    }else if(!on){eqDamage(-11,-14,15,9);eqCable([[-14,-19],[-9,-13],[-4,-16]],'#956c49',1.5);}
-    eqScreen(-19,-11,12,9,on,t);statusLight(15,-9,on,t);ctx.restore();
+      const w=8+14*prog,th=3+4*prog,y=bed-1-th;
+      poly([[-w/2,y],[0,y-3],[w/2,y],[w/2,y+th],[0,y+th+3],[-w/2,y+th]],'#4a6674',ink,.8);
+      diamond(0,y,w,6,'#b2c4c6','#385663',.8);
+      if(prog>.3)line(-w*.24,y,0,y+1,'#d8ebe7',.8);
+      if(prog>.7)ellipse(w*.22,y,1.5,1,'#223a47',c.edge,.6);
+    }
+    // Gantry carriage and articulated nozzle. Secondary head is visibly
+    // separate and services the same build, rather than promising extra output.
+    function arm(sx,ex,ey,accent){
+      eqRect(sx-4,roof-1,8,8,1.6,accent,ink);
+      const elbow=[sx*.55+ex*.45,roof+13];
+      line(sx,roof+6,elbow[0],elbow[1],ink,5.5);
+      line(sx,roof+6,elbow[0],elbow[1],c.edge,3);
+      ellipse(elbow[0],elbow[1],3,3,accent,ink,.75);
+      line(elbow[0],elbow[1],ex,ey-4,ink,4.5);
+      line(elbow[0],elbow[1],ex,ey-4,c.top,2.7);
+      eqRect(ex-3,ey-7,6,7,1,c.right,c.edge);
+      eqRect(ex-1.2,ey-1,2.4,3,.6,accent,ink,.55);
+    }
+    const scan=Math.sin(prog*Math.PI*4),travel=busy?scan*7:0;
+    const toolY=busy?bed-6-4*prog:bed-14;
+    if(tier>=2){
+      const ex=busy?6+scan*2:13;
+      arm(13,ex,toolY-1,'#8faeba');
+      if(busy)glow('#9ed4f6',5,()=>line(ex,toolY+1,ex,bed-3,'#b6eaff',1.15));
+    }
+    const ex=tier>=2?(busy?-5+travel*.35:-12):(busy?travel:3);
+    arm(tier>=2?-13:ex*1.1,ex,toolY,c.accent);
     if(busy){
-      const prog=Math.max(0,Math.min(1,state.craft.progress/craftTime(state)));
-      ctx.save();ctx.beginPath();ctx.arc(p.x,p.y-61,9,0,Math.PI*2);ctx.strokeStyle='#0b1824';ctx.lineWidth=4;ctx.stroke();
-      ctx.beginPath();ctx.arc(p.x,p.y-61,9,-Math.PI/2,-Math.PI/2+prog*Math.PI*2);ctx.strokeStyle='#8ff5e1';ctx.lineWidth=3;ctx.stroke();
-      ctx.font='bold 9px system-ui';ctx.textAlign='center';ctx.fillStyle='#dffcf6';ctx.fillText(String(state.craft.queue),p.x,p.y-58);ctx.restore();
+      glow('#8de9ff',8+tier*2,()=>{line(ex,toolY+1,ex,bed-3,'#c8ffff',1.6);ellipse(ex,bed-3,2.2,1.4,'#e4ffff');});
+      for(let i=0;i<3+tier;i++){
+        const k=(prog*7+i*.31)%1,d=(i%2?1:-1);
+        line(ex+d*k*5,bed-3-k*6,ex+d*k*8,bed-5-k*8,'#ffd39a',.8);
+      }
+    }
+    if(tier>=3){
+      // Top rail has a separate inspection scanner, active only on a job.
+      const q=busy?-12+24*prog:0;
+      eqRect(q-3,roof-5,6,5,1.2,'#779ca8',ink);
+      if(busy)glow('#92f1d9',4,()=>ellipse(q,roof-5,1.6,1.1,'#b8ffec'));
+      for(const x of [-20,20])eqRect(x-2,roof-5,4,4,.7,'#c3ad77',ink);
+    }
+    if(!on){eqDamage(-11,-14,15,9);eqCable([[-14,-19],[-9,-13],[-4,-16]],'#956c49',1.5);}
+    eqScreen(-20,-11,12,9,on,t);statusLight(17,-9,on,t);
+    if(on){ctx.font='bold 6px monospace';ctx.textAlign='right';ctx.fillStyle='#c8dce0';ctx.fillText('F'+String(lvl).padStart(2,'0'),21,9);}
+    ctx.restore();
+    if(busy){
+      const y=p.y-h-13;
+      ctx.save();ctx.beginPath();ctx.arc(p.x,y,9,0,Math.PI*2);ctx.strokeStyle='#0b1824';ctx.lineWidth=4;ctx.stroke();
+      ctx.beginPath();ctx.arc(p.x,y,9,-Math.PI/2,-Math.PI/2+prog*Math.PI*2);ctx.strokeStyle='#8ff5e1';ctx.lineWidth=3;ctx.stroke();
+      ctx.font='bold 9px system-ui';ctx.textAlign='center';ctx.fillStyle='#dffcf6';ctx.fillText(String(state.craft.queue),p.x,y+3);ctx.restore();
     }
   }
+
   function drawLocker(state,m,t){
     const open=isRestored(state,m.id),p=project(m.x,m.y);
     if(!artVisible(p,80))return;
@@ -1694,7 +1832,7 @@ export function createRenderer(canvas) {
       test(AST.pod, { type: 'pod', id: 'pod' }, 56, 30);
     } else {
     for (const d of liveDebris(state)) test(d, { type: 'debris', id: d.id }, d.big ? 40 : 30);
-    for (const m of MACHINES) if (machineActive(state, m)) test(m, { type: 'machine', id: m.id }, m.kind === 'reactor' ? reactorArtHeight(machineVisualTier(isRestored(state,'reactor')?level(state,'reactor'):0))+3 : m.kind === 'comms' ? 64 : m.kind === 'pad' ? 44 : 52);
+    for (const m of MACHINES) if (machineActive(state, m)) test(m, { type: 'machine', id: m.id }, m.kind === 'reactor' ? reactorArtHeight(machineVisualTier(isRestored(state,'reactor')?level(state,'reactor'):0))+3 : m.kind === 'recycler' ? recyclerArtHeight(machineVisualTier(isRestored(state,m.id)?level(state,'recycler'):0))+3 : m.kind === 'fabricator' ? fabricatorArtHeight(machineVisualTier(isRestored(state,m.id)?level(state,'fab'):0))+3 : m.kind === 'comms' ? 64 : m.kind === 'pad' ? 44 : 52);
     if (state.flags.egg) test(EGG_SPOT, { type: 'nest', id: 'nest' }, 50);
     for (const d of DOORS) if (!isDoorOpen(state,d)) {
       const alpha=hullAlpha.get(hullKey(d.x,d.y))??1;

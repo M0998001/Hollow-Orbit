@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Visual pass 0.9.3: Industrial processing and manufacturing
+
+The recycler and fabricator now evolve at levels 3, 6 and 10. The recycler gains a taller storage hopper, compression teeth, powered feed conveyor, additional rollers and an optical sorting head. Stored metal and the fill gauge reflect actual hopper capacity; processing stops when the hopper is full. The fabricator gains reinforced rails, material feeds, an articulated second tool head and an inspection scanner, with a single part visibly taking shape during production. The tool motion, progress ring and conveyor use actual production timing from the existing rules. Both machines retain their damaged and idle states, original footprint, gameplay and save compatibility.
+
 ## Visual pass 0.9.2: Reactor and drone dock progression
 
 The repaired reactor evolves at output levels 3, 6 and 10, with taller containment vessels, extra circulation lines, armoured cooling modules, circulating plasma and a high-tier induction crown. The drone dock installs a rear expansion rail and one additional magnetic socket for each purchased berth, for three to six sockets. Lit sockets show commissioned drones, not physical occupancy; empty sockets indicate unused capacity. Thruster upgrades at levels 3, 6 and 10 add controller modules and animated charge indicators. All artwork uses the existing upgrade levels and capacity helpers, fits the same machine locations and leaves gameplay, timing and saves unchanged.

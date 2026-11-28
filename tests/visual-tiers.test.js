@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { machineVisualTier, reactorArtHeight, dockBerthLayout } from '../src/render.js';
+import { machineVisualTier, reactorArtHeight, dockBerthLayout, recyclerArtHeight, fabricatorArtHeight, processingPhase } from '../src/render.js';
 import { newState } from '../src/state.js';
 import { maxDrones } from '../src/systems.js';
 
@@ -18,4 +18,18 @@ test('dock has one unique physical socket per purchased berth',()=>{
     assert.equal(new Set(sockets.map(x=>x.x+','+x.y)).size,3+n);
     assert.ok(sockets.every(x=>Math.abs(x.x)<=26&&x.y>=-36&&x.y<=0));
   }
+});
+
+test('processing machine heights grow without changing footprint',()=>{
+  for(const height of [recyclerArtHeight,fabricatorArtHeight]){
+    for(let i=1;i<4;i++)assert.ok(height(i)>height(i-1));
+    assert.ok(height(3)<=64);
+  }
+});
+test('processing animation is normalized to the actual production duration',()=>{
+  assert.equal(processingPhase(0,3),0);
+  assert.equal(processingPhase(1.5,3),.5);
+  assert.equal(processingPhase(.5,1),.5);
+  assert.equal(processingPhase(4,3),1);
+  assert.equal(processingPhase(-1,3),0);
 });
