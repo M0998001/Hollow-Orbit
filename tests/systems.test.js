@@ -271,7 +271,8 @@ test('returning by pod keeps the whole haul and the egg', () => {
 
 test('a save made mid-expedition reopens on the station with the haul', () => {
   const s = onAsteroid();
-  s.expedition.haul = 4;
+  interact(s, { type: 'node', id: 'n1' });
+  interact(s, { type: 'node', id: 'n2' });
   const raw = JSON.parse(JSON.stringify(s));
   const loaded = sanitize(raw);
   assert.equal(loaded.scene, 'station');
@@ -407,4 +408,62 @@ test('the courier is repaired in three ordered stages, then charts sectors', () 
   assert.equal(s.crystals, 12);
   assert.ok(interact(s, c).events.some(e => e.type === 'courierReady'));
   assert.ok(describe(s, c).upgrades.some(u => u.id === 'sector'), 'sector charting offered once repaired');
+});
+
+// ---------- 0.9.1 stabilization ----------
+import { nodeYield } from '../src/economy.js';
+import { recoverHaul } from '../src/state.js';
+
+const midExpeditionSave = (over = {}) => {
+  const s = newState();
+  Object.assign(s.machines, { reactor: true, shuttle: true });
+  s.flags.egg = true; s.flags.hatched = true;
+  s.upgrades.sector = 20; s.upgrades.lumen = 9;
+  assert.ok(interact(s, { type: 'machine', id: 'shuttle' }).ok);
+  for (const n of AST.nodes) interact(s, { type: 'node', id: n.id });
+  return Object.assign(JSON.parse(JSON.stringify(s)), over);
+};
+
+test('P0: a legitimate high-level haul survives reload intact', () => {
+  const raw = midExpeditionSave();
+  assert.equal(raw.expedition.haul, AST.nodes.length * 26, 'sector 20 + bond 9 + Lumen = 26 per outcrop');
+  const loaded = sanitize(raw);
+  assert.equal(loaded.scene, 'station');
+  assert.equal(loaded.crystals, raw.crystals + raw.expedition.haul);
+  // Saving and loading again must not award the haul a second time
+  const store = memoryStorage();
+  save(store, loaded);
+  assert.equal(load(store).crystals, loaded.crystals);
+});
+
+test('P0: inflated, duplicate or malformed hauls are bounded by what was actually mined', () => {
+  const raw = midExpeditionSave();
+  const per = 26;
+  assert.equal(sanitize({ ...raw, expedition: { ...raw.expedition, haul: 1e9 } }).crystals - raw.crystals, AST.nodes.length * per);
+  assert.equal(sanitize({ ...raw, expedition: { ...raw.expedition, mined: ['n1', 'n1', 'n1', 'zzz'], haul: 999 } }).crystals - raw.crystals, per);
+  assert.equal(sanitize({ ...raw, expedition: { mined: 'n1', haul: 50 } }).crystals, raw.crystals);
+  assert.equal(sanitize({ ...raw, expedition: { ...raw.expedition, haul: -5 } }).crystals, raw.crystals);
+  assert.equal(recoverHaul(newState(), null), 0);
+});
+
+test('P0: emergency recall still keeps half the haul', () => {
+  const s = onAsteroid();
+  s.expedition.haul = 10;
+  tick(s, maxOxygen(s) + 1);
+  assert.equal(s.crystals, 5);
+});
+
+test('P1: displayed outcrop yield matches the crystals awarded', () => {
+  for (const [setup, want] of [[{}, 2], [{ hatched: true }, 3], [{ hatched: true, sector: 20, lumen: 9 }, 26]]) {
+    const s = onAsteroid();
+    if (setup.hatched) s.flags.hatched = true;
+    if (setup.sector) s.upgrades.sector = setup.sector;
+    if (setup.lumen) s.upgrades.lumen = setup.lumen;
+    const node = { type: 'node', id: AST.nodes[0].id };
+    assert.match(describe(s, node).meta, new RegExp(`\\+${want} CRYSTALS`));
+    assert.equal(nodeYield(s), want);
+    interact(s, node);
+    assert.equal(s.expedition.haul, want);
+    assert.equal(describe(s, node).meta, 'MINED');
+  }
 });

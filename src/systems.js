@@ -10,6 +10,7 @@ import {
   TURRET_RANGE, TURRET_STATS, TURRET_UPGRADE_COST, swarmSize, miteHp,
   HATCH_FEEDS, FEED_COST, LUMEN_RANGE, LUMEN_COOLDOWN, LUMEN_DAMAGE, LUMEN_CRYSTAL_BONUS, COURIER_STAGES,
 } from './data.js';
+import { level, crystalBonus, nodeYield } from './economy.js';
 import { isDoorOpen, liveDebris, findDebris, passable, roomAt, AST, machineActive, mitePath } from './map.js';
 
 export const machineById = id => MACHINES.find(m => m.id === id);
@@ -28,7 +29,7 @@ export function powerUsed(s) {
 export const powerFree = s => powerCap(s) - powerUsed(s);
 
 // ---------- Upgrade tracks ----------
-export const level = (s, id) => (s.upgrades && Number.isFinite(s.upgrades[id]) ? s.upgrades[id] : 0);
+export { level, crystalBonus, nodeYield };
 export const trackById = id => UPGRADE_TRACKS.find(u => u.id === id);
 /** Station rank: the sum of every upgrade level. Long-term unlocks key off it. */
 export const stationRank = s => UPGRADE_TRACKS.reduce((n, u) => n + level(s, u.id), 0);
@@ -88,7 +89,6 @@ export const maxOxygen = s => BASE_OXYGEN + 20 * level(s, 'oxygen');
 export const turretMultiplier = s => 1 + 0.5 * level(s, 'arc');
 export const lumenRange = s => LUMEN_RANGE + 0.25 * level(s, 'lumen');
 export const lumenDamage = s => LUMEN_DAMAGE + 0.5 * level(s, 'lumen');
-export const crystalBonus = s => (s.flags.hatched ? LUMEN_CRYSTAL_BONUS + Math.floor(level(s, 'lumen') / 3) : 0) + level(s, 'sector');
 const workScale = s => 1 / (1 + 0.15 * level(s, 'cutter'));
 const astNode = id => AST.nodes.find(n => n.id === id);
 
@@ -196,7 +196,7 @@ export function interact(s, target) {
   if (target.type === 'node') {
     const node = astNode(target.id);
     if (!node || !isInteractive(s, target)) return { ok: false, message: 'Already mined.', events };
-    const amount = node.crystals + crystalBonus(s);
+    const amount = nodeYield(s, node);
     s.expedition.mined.push(node.id);
     s.expedition.haul += amount;
     events.push({ type: 'gain', res: 'crystals', amount, at });
@@ -557,7 +557,7 @@ function describeBase(s, target) {
   if (!target) return null;
   if (target.type === 'node') {
     const mined = s.expedition?.mined.includes(target.id);
-    return { kind: 'MINERAL', title: 'Crystal outcrop', desc: mined ? 'Mined out.' : 'Violet crystals humming at the same frequency as the signal. The Research Bench can use them.', meta: mined ? 'MINED' : `YIELD · +${astNode(target.id)?.crystals || 0} CRYSTALS`, action: mined ? null : 'Mine crystals', enabled: !mined };
+    return { kind: 'MINERAL', title: 'Crystal outcrop', desc: mined ? 'Mined out.' : 'Violet crystals humming at the same frequency as the signal. The Research Bench can use them.', meta: mined ? 'MINED' : `YIELD · +${nodeYield(s, astNode(target.id))} CRYSTALS`, action: mined ? null : 'Mine crystals', enabled: !mined };
   }
   if (target.type === 'egg') {
     return s.flags.egg

@@ -1,6 +1,7 @@
 // Game state shape, saving and loading. No DOM access (storage is injected).
 import { SPAWN, DEBRIS, MACHINES, DOORS, UPGRADE_TRACKS, EGG_SHIELD } from './data.js';
-import { passable, tileAt, roomAt, machineAt, FLOOR } from './map.js';
+import { passable, tileAt, roomAt, machineAt, FLOOR, AST } from './map.js';
+import { nodeYield } from './economy.js';
 
 export const SAVE_KEY = 'hollow-orbit-save-v9';
 export const STATE_VERSION = 9;
@@ -112,7 +113,7 @@ export function sanitize(raw, now = Date.now()) {
   // autopilots home and the crystals already mined are kept.
   let player = raw.player;
   if (raw.scene === 'asteroid') {
-    s.crystals += Math.min(60, nonNegInt(raw.expedition && raw.expedition.haul));
+    s.crystals += recoverHaul(s, raw.expedition);
     player = raw.stationPlayer;
   }
   if (player && passable(s, player.x, player.y)) s.player = { x: player.x, y: player.y };
@@ -141,4 +142,18 @@ export function clear(storage) {
     storage && storage.removeItem('hollow-orbit-save-v1');
     for (const key of OLD_KEYS) storage && storage.removeItem(key);
   } catch (_) { /* ignore */ }
+}
+
+/**
+ * Crystals kept when a save made mid-expedition is reopened. The saved haul is trusted only up to
+ * what the recorded, de-duplicated mined outcrops could have yielded at the player's (already
+ * sanitized) upgrade levels, so malformed or inflated values can't mint crystals. The reopened
+ * save is on the station with no expedition, so the same haul can't be counted twice.
+ */
+export function recoverHaul(s, ex) {
+  if (!ex || typeof ex !== 'object' || !Array.isArray(ex.mined)) return 0;
+  const valid = new Set(AST.nodes.map(n => n.id));
+  const mined = [...new Set(ex.mined.filter(id => valid.has(id)))];
+  const bound = mined.reduce((n, id) => n + nodeYield(s, AST.nodes.find(x => x.id === id)), 0);
+  return Math.min(nonNegInt(ex.haul), bound);
 }
