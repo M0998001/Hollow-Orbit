@@ -55,9 +55,53 @@ export function easeHullAlpha(previous,occluded,dt){
   return Math.abs(next-target)<.002?target:next;
 }
 
+// Station atmosphere is strictly visual. Colors belong to rooms, not resources.
+const ATMOSPHERE = {
+  core:     { color:'#73e5d4', system:'reactor' },
+  cargo:    { color:'#f0c78f', system:'recycler' },
+  workshop: { color:'#c1dbef', system:'fabricator' },
+  solar:    { color:'#a6eee0', system:'solar' },
+  comms:    { color:'#8fcaff', system:'comms' },
+  drones:   { color:'#89edcf', system:'dock' },
+  hangar:   { color:'#dfc7ff', system:'shuttle' },
+  port:     { color:'#e9d0a7', system:'courier' },
+};
+export function atmosphereCondition(state,roomId){
+  const style=ATMOSPHERE[roomId];
+  return {powered:roomLit(state,roomId),accessible:roomAccessible(state,roomId),
+    repaired:style?.system==='courier'?state.courierStage>=COURIER_STAGES.length:!!style&&isRestored(state,style.system),
+    color:style?.color??'#a6d3df'};
+}
+// Mount exactly one light on each of the two camera-facing inner walls,
+// selecting a real wall tile rather than placing anything across a door.
+export function roomFixtureLayout(room){
+  const fixtures=[];
+  for(const side of [0,1]){
+    const n=side===0?room.w:room.h;
+    const candidates=Array.from({length:n},(_,i)=>i).sort((a,b)=>Math.abs(a-(n-1)/2)-Math.abs(b-(n-1)/2));
+    for(const i of candidates){
+      const x=side===0?room.x+i:room.x-1,y=side===0?room.y-1:room.y+i;
+      if(tileAt(x,y)!==WALL)continue;
+      fixtures.push({x,y,side,room:room.id,slot:side,
+        floorX:x+(side===1?.85:0),floorY:y+(side===0?.85:0),vent:side===1});
+      break;
+    }
+  }
+  return fixtures;
+}
+export function atmosphereLamp(light,slot,t,quiet=false){
+  // Staggered warm-up, then steady light. Very soft breathing only while
+  // emergency-powered; no flashes, and no time dependence in reduced motion.
+  const start=slot*.16,k=Math.max(0,Math.min(1,(light-start)/(1-start)));
+  const ramp=k*k*(3-2*k);
+  const emergency=quiet?.23:.23+.045*Math.sin(t*.0016+slot*1.8);
+  return emergency*(1-ramp)+ramp;
+}
+
 // ---------- colour helpers ----------
 const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const cache = new Map();
+function rgba(color,alpha){return 'rgba('+hex(color).join(',')+','+Math.max(0,Math.min(1,alpha))+')';}
 function mix(a, b, t) {
   t = Math.max(0, Math.min(1, t));
   const k = a + b + Math.round(t * 32);
@@ -87,6 +131,20 @@ export function createRenderer(canvas) {
   let eggFlash = 0;
   let shake = 0;
   const droneVisuals = new WeakMap(); // transient, never saved
+  const quietAtmosphere=!!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  const roomFixtures=ROOMS.flatMap(roomFixtureLayout);
+  const fixtureByFace=new Map(roomFixtures.map(f=>[f.x+','+f.y+','+f.side,f]));
+  const atmosphereWear=Object.fromEntries(ROOMS.map(r=>[r.id,1]));
+  const atmosphereReady=Object.fromEntries(ROOMS.map(r=>[r.id,false]));
+  let atmosphereState={};
+  function updateAtmosphere(state,dt){
+    for(const r of ROOMS){
+      const info=atmosphereCondition(state,r.id);atmosphereState[r.id]=info;
+      const target=info.repaired?0:1;
+      if(!atmosphereReady[r.id]){atmosphereWear[r.id]=target;atmosphereReady[r.id]=true;}
+      else atmosphereWear[r.id]+=(target-atmosphereWear[r.id])*(1-Math.exp(-Math.max(0,dt)*1.7));
+    }
+  }
 
   function resize(newInsets) {
     if (newInsets) insets = newInsets;
@@ -527,7 +585,8 @@ export function createRenderer(canvas) {
         const style=DECK_STYLES[r]||defaultDeck,h=hashTile(x,y);
         // Even a dark accessible room has readable, muted materials.
         const exposure=Math.min(1,.22+K*.25+L*.53);
-        const base=detailColor('#101925',style.steel,exposure);
+        const roomHue=atmosphereState[r]?.color||'#a6d3df';
+        const base=detailColor(detailColor('#101925',style.steel,exposure),roomHue,L*.075);
         const face=detailColor(base,'#8798a0',(h%5)*.012);
         const edge=detailColor('#0b131d','#687f89',exposure*.68);
         const seam=detailColor('#111923','#263741',exposure);
@@ -596,13 +655,119 @@ export function createRenderer(canvas) {
         }
       }
     }
-    // Preserve the existing emergency lighting, without washing out plate details.
-    if(!isRestored(state,'reactor')){
-      const rp=project(9,9),pulse=.5+.5*Math.sin(t*.003);
-      const g=ctx.createRadialGradient(rp.x,rp.y,10,rp.x,rp.y,150);
-      g.addColorStop(0,'rgba(255,90,80,'+(.13+pulse*.075)+')');g.addColorStop(1,'rgba(255,90,80,0)');
-      ctx.fillStyle=g;ctx.fillRect(rp.x-160,rp.y-160,320,320);
+  }
+
+  // Localized, flattened light pools are clipped to each room. The layer
+  // is drawn on the deck BEFORE objects, hull and selection; it cannot
+  // wash out the engineer, illuminate vacuum, or obscure a tap target.
+  function deckLight(x,y,radius,color,strength){
+    if(strength<.004)return;
+    ctx.save();ctx.translate(x,y);ctx.scale(1,.5);
+    const g=ctx.createRadialGradient(0,0,0,0,0,radius);
+    g.addColorStop(0,rgba(color,strength));
+    g.addColorStop(.46,rgba(color,strength*.40));
+    g.addColorStop(1,rgba(color,0));
+    ctx.fillStyle=g;ctx.fillRect(-radius,-radius,radius*2,radius*2);ctx.restore();
+  }
+  function roomClip(r){
+    const pts=[[r.x-.5,r.y-.5],[r.x+r.w-.5,r.y-.5],[r.x+r.w-.5,r.y+r.h-.5],[r.x-.5,r.y+r.h-.5]].map(([x,y])=>project(x,y));
+    ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.clip();
+  }
+  function drawDeckAtmosphere(state,t){
+    for(const r of ROOMS){
+      const info=atmosphereState[r.id],L=light[r.id],K=known[r.id],wear=atmosphereWear[r.id];
+      if(!info||K<.025)continue;
+      const center=project(r.x+(r.w-1)/2,r.y+(r.h-1)/2);
+      if(!artVisible(center,Math.max(r.w,r.h)*TW))continue;
+      const color=mix('#d58752',info.color,L);
+      ctx.save();roomClip(r);
+      for(const f of roomFixtures){
+        if(f.room!==r.id)continue;
+        const p=project(f.floorX,f.floorY),lamp=atmosphereLamp(L,f.slot,t,quietAtmosphere);
+        if(artVisible(p,150))deckLight(p.x,p.y,85+L*25,color,K*lamp*(.13+L*.15));
+      }
+      // Connected inset cable channels run along the two rear deck edges.
+      // Routes are restricted to this room's floor, never across doorways.
+      const root=project(r.x-.31,r.y-.31);
+      const ends=[[r.x+r.w-.69,r.y-.31],[r.x-.31,r.y+r.h-.69]];
+      for(let i=0;i<ends.length;i++){
+        const e=project(...ends[i]);
+        line(root.x,root.y,e.x,e.y,'#15232e',4.2);
+        line(root.x,root.y,e.x,e.y,mix('#5a4c3b',info.color,L*.8),1.2);
+        if(L>.03){
+          const k=quietAtmosphere?.5:((t*.00017+i*.37)%1);
+          const a=Math.max(0,k-.09),b=Math.min(1,k+.09);
+          ctx.save();ctx.globalAlpha=L*K*.85;
+          line(root.x+(e.x-root.x)*a,root.y+(e.y-root.y)*a,root.x+(e.x-root.x)*b,root.y+(e.y-root.y)*b,info.color,2.2);
+          ctx.restore();
+        }
+      }
+      // Local machine bounce light only for genuine restored systems.
+      const m=MACHINES.find(m=>m.id===ATMOSPHERE[r.id]?.system);
+      if(info.repaired&&m&&L>.03){
+        const p=project(m.x,m.y);
+        if(artVisible(p,130)){
+          const pulse=quietAtmosphere?1:.93+.07*Math.sin(t*.002+m.x);
+          deckLight(p.x,p.y, r.id==='core'?106:67,info.color,.25*L*K*pulse);
+        }
+      }
+      // Short, faded grime strokes around the service rail of damaged rooms.
+      if(wear>.03){
+        ctx.save();ctx.globalAlpha=wear*K*.24;
+        const p=project(r.x+.3,r.y+.4);
+        for(let i=0;i<4;i++)deckLine(p,-.34+i*.08,-.16,-.12+i*.07,.12,'#503b32',1.1);
+        ctx.restore();
+      }
+      ctx.restore();
     }
+  }
+  // Wall light and instrument details use the same hull plane and inherit
+  // its transparency. Vents are harmless localized vapor, not simulation.
+  function drawWallFixture(plane,f,t,alpha){
+    const info=atmosphereState[f.room],L=light[f.room],K=known[f.room],wear=atmosphereWear[f.room];
+    if(!info||K<.025||alpha<.15)return;
+    const lamp=atmosphereLamp(L,f.slot,t,quietAtmosphere),color=mix('#d69457',info.color,L);
+    ctx.save();ctx.globalAlpha=alpha*alpha*K;
+    plane.rect(.16,41,.84,50,'#20333f','#77909b',.85);
+    plane.rect(.21,44,.79,47,'#0b1e2b','#526873',.65);
+    ctx.globalAlpha=alpha*alpha*K*lamp;
+    plane.line(.26,45.4,.74,45.4,color,3.6);
+    plane.line(.28,46.2,.72,46.2,mix(color,'#ffffff',.34),.9);
+    for(const u of [.20,.80]){const p=plane.at(u,49);ellipse(p[0],p[1],1.1,.9,'#a3b4b9');}
+    // Compact telemetry panel: restrained scrolling waveform, power status.
+    ctx.globalAlpha=alpha*alpha*K;
+    plane.rect(.22,29,.78,39,'#102431','#78919c',.75);
+    plane.rect(.27,31,.73,37,L>.05?'#183747':'#302a30');
+    if(L>.05){
+      ctx.globalAlpha=alpha*alpha*K*L;
+      for(let j=0;j<4;j++){
+        const u=.31+j*.105,v=quietAtmosphere?.5:.5+.5*Math.sin(t*.004+j*1.7+f.x);
+        plane.rect(u,32,u+.054,33+v*3.1,color);
+      }
+      plane.line(.29,37,.71,37,color,.6);
+    }else{
+      ctx.globalAlpha=alpha*alpha*K*.55;plane.line(.32,32,.67,36,'#cc8a5d',.9);
+    }
+    // Small exhaust grille and soft drifting vapor while machinery is damaged.
+    if(f.vent){
+      ctx.globalAlpha=alpha*alpha*K;
+      plane.rect(.27,12,.73,21,'#132530','#5d7783',.7);
+      for(let z=14;z<20;z+=2)plane.line(.31,z,.69,z,'#637a87',.85);
+      if(wear>.02&&!quietAtmosphere&&alpha>.32){
+        const q=plane.at(.50,19);
+        for(let i=0;i<3;i++){
+          const k=(t*.00033+i/3+f.x*.071+f.y*.037)%1;
+          const a=Math.sin(Math.PI*k)*wear*K*alpha*alpha*.13;
+          if(a<.008)continue;
+          const px=q[0]+Math.sin(k*3.4+i)*3.5,py=q[1]-k*23;
+          ctx.globalAlpha=1;
+          const g=ctx.createRadialGradient(px,py,0,px,py,4+k*5);
+          g.addColorStop(0,rgba('#b8cbd4',a));g.addColorStop(1,rgba('#b8cbd4',0));
+          ellipse(px,py,4+k*5,4+k*5,g);
+        }
+      }
+    }
+    ctx.restore();
   }
 
   function isFloorish(x,y){const t=tileAt(x,y);return t===FLOOR||t===DOOR;}
@@ -620,7 +785,7 @@ export function createRenderer(canvas) {
       },
     };
   }
-  function drawWall(x,y,alpha){
+  function drawWall(x,y,alpha,t){
     const p=project(x,y);
     if(!artVisible(p,120))return;
     const h=WALL_H;
@@ -688,6 +853,8 @@ export function createRenderer(canvas) {
           plane.line(.39,h-2.5,.62,h-2.5,lightColor,1.4);
         }
       }
+      const fixture=fixtureByFace.get(x+','+y+','+side);
+      if(fixture)drawWallFixture(plane,fixture,t,alpha);
       ctx.globalAlpha=alpha;
     }
     diamond(p.x,p.y-h,TW,TH,top,'#192631',1);
@@ -1816,6 +1983,7 @@ export function createRenderer(canvas) {
       const k = roomAccessible(state, r.id) ? 1 : 0;
       known[r.id] += (k - known[r.id]) * Math.min(1, dt * 2);
     }
+    updateAtmosphere(state,dt);
     const dTarget = powerCap(state) > 0 ? 0 : 1;
     darkness += (dTarget - darkness) * Math.min(1, dt * 1.5);
 
@@ -1834,6 +2002,7 @@ export function createRenderer(canvas) {
     ctx.setTransform(zoom, 0, 0, zoom, a.x - cam.x * zoom + sx * dpr, a.y - cam.y * zoom + sy * dpr);
 
     drawFloor(state, t);
+    drawDeckAtmosphere(state,t);
     if (state.flags.mites) drawBreach(t, Boolean(state.swarm));
     if (f.selection) drawSelection(f.selection, t, state);
     drawRoute(eng, t);
@@ -1841,7 +2010,7 @@ export function createRenderer(canvas) {
     const list = [];
     for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
       const type = tileAt(x, y);
-      if (type === WALL) {const alpha=updateHullAlpha(x,y,eng,dt);list.push({d:x+y,fn:()=>drawWall(x,y,alpha)});}
+      if (type === WALL) {const alpha=updateHullAlpha(x,y,eng,dt);list.push({d:x+y,fn:()=>drawWall(x,y,alpha,t)});}
       else if (type === DOOR) {const door=doorAt(x,y),alpha=updateHullAlpha(x,y,eng,dt,true);list.push({d:x+y+.02,fn:()=>drawDoor(state,door,t,dt,alpha)});}
     }
     for (const d of liveDebris(state)) list.push({ d: d.x + d.y, fn: () => drawDebris(d, t) });
@@ -2500,5 +2669,5 @@ export function createRenderer(canvas) {
     return { x: r.left + s.x / dpr, y: r.top + s.y / dpr };
   }
 
-  return { resize, draw, drawTravel, drawIntro, pick, toClient, snap: () => { cam.ready = false; lumen.ready = false; hullAlpha.clear(); }, fx: { burst, floater, ring, spark, addShake, zap, hitEgg, lumenPulse } };
+  return { resize, draw, drawTravel, drawIntro, pick, toClient, snap: () => { cam.ready = false; lumen.ready = false; hullAlpha.clear(); for(const r of ROOMS)atmosphereReady[r.id]=false; }, fx: { burst, floater, ring, spark, addShake, zap, hitEgg, lumenPulse } };
 }

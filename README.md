@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Visual pass 0.9.5: Station atmosphere and restoration lighting
+
+Each of the eight station rooms has a distinct powered color, two mounted service lamps and live instrument panels. Unpowered accessible areas retain dim amber emergency lights; restored rooms ease into steady, colored illumination with staggered lamp warm-up. Inset deck power conduits carry slow traveling highlights when powered. Soft light pools and machine bounce illumination are clipped to room floors beneath the characters and objects. Localized ventilation vapor and grime fade as each room's primary system is repaired (the M-12 uses its final repair stage). The wall fixtures inherit the existing occlusion fade. New ambient movement respects the device's reduced-motion setting at renderer creation. No changes to gameplay, collision, power allocation, saves or expedition art.
+
 ## Visual pass 0.9.4: Defenses, drones, courier and Lumen
 
 Arc turrets grow a larger pedestal, capacitor banks and induction rings with local turret upgrades and arc research at levels 3/6/10. Electrical effects originate at the upgraded emitter and follow real zap events. Drones retain the same ivory/orange silhouette but gain wider armored rotors, reinforced shells and upgraded sensor lights at thruster milestones. The M-12 retains the opening's silhouette, with exposed crash damage, visible hull patches, restored engine housings and a violet attuned navigation core. Sector levels 5/15/30 add survey sensors; parked engines no longer fire exhaust inside the station. Lumen develops larger translucent fins, extra tendrils, glowing markings and crown filaments at bond levels 3/6/10, in both station and expedition scenes. Its pulse is drawn at the engineer's gameplay position using the existing pulse range. These are presentation-only changes.
