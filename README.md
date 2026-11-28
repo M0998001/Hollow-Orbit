@@ -14,6 +14,11 @@ All station walls are now 58 pixels tall in world-space art units, with 66-pixel
 
 Two solar wings are now physically attached to the outer hull of the Comms Deck and Solar Gallery. Bolted mounting saddles, triangulated support trusses, cable runs, rotary joints and central spines connect the segmented photovoltaic leaves to the station. Damaged arrays remain partly folded with cracked cells; restoring the existing solar console deploys both wings and adds a subtle cell sheen. The wings are decorative and do not alter the map, collision, energy costs or save format.
 
+## 0.9.1.1: Drone cargo fix
+
+- **Scrap that drones are carrying survives a reload.** Before, if the game closed while a drone was flying home with scrap, that scrap was lost, even though the debris was already gone. Now each drone's load is saved and added to your scrap when you reopen. The drones start again at the dock, empty, so the same cargo can't be counted twice. Each load is capped at what one drone trip can carry: a full recycler hopper or the largest junk piece. Older saves load unchanged.
+- **Known for future tiers:** enemy health keeps growing slowly forever, while defenses max out. A fully upgraded station still beats swarm 151, but at some very high swarm count, health will outgrow the best possible defense. That should be addressed when the next progression tier is designed. No rebalance in this release.
+
 ## 0.9.1: Stabilization
 
 - **Expedition hauls survive a reload.** If the game closes mid-expedition, you reopen on the station with every crystal you legitimately mined. The amount is checked against the outcrops you actually mined, at your current upgrade levels, so a damaged save can't mint crystals or award the same haul twice. Running out of oxygen still keeps half.
@@ -162,6 +167,8 @@ Progress saves automatically on the device. To reset, use **☰ → Restart stat
 | 0.6 | ✅ Tower defense: mite swarms, arc turrets, egg shield |
 | 0.7 | ✅ Egg hatching and Lumen, the companion: swarm pulse, crystal resonance |
 | 0.8 | ✅ The Access Port and M-12 courier repairs |
+| 0.9.1.1 | ✅ Drone cargo survives reload |
+| 0.9.1 | ✅ Stabilization: reload-safe hauls, quadratic economy, consistent guidance |
 | 0.9 | ✅ Endless progression: leveled upgrade tracks on every system, station rank, rank unlocks, sector charting |
 
 ## Development

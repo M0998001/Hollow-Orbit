@@ -1,7 +1,7 @@
 // Game state shape, saving and loading. No DOM access (storage is injected).
-import { SPAWN, DEBRIS, MACHINES, DOORS, UPGRADE_TRACKS, EGG_SHIELD } from './data.js';
+import { SPAWN, DEBRIS, MACHINES, DOORS, UPGRADE_TRACKS, EGG_SHIELD, HOPPER_CAP } from './data.js';
 import { passable, tileAt, roomAt, machineAt, FLOOR, AST } from './map.js';
-import { nodeYield } from './economy.js';
+import { nodeYield, level } from './economy.js';
 
 export const SAVE_KEY = 'hollow-orbit-save-v9';
 export const STATE_VERSION = 9;
@@ -96,6 +96,8 @@ export function sanitize(raw, now = Date.now()) {
   if (raw.swarm) s.swarmTimer = 30;
   s.droneCount = Math.min(3 + (s.upgrades.berths || 0), nonNegInt(raw.droneCount));
   if (s.machines.dock) s.droneCount = Math.max(1, s.droneCount);
+  // Scrap that drones were carrying home when the game closed (the debris was already removed).
+  s.scrap += recoverDroneCargo(s, raw.droneCargo);
   s.driftTimer = Number.isFinite(raw.driftTimer) && raw.driftTimer >= 0 ? raw.driftTimer : 0;
   s.nextDebrisId = Math.max(1, nonNegInt(raw.nextDebrisId, 1));
   if (Array.isArray(raw.spawned)) {
@@ -133,7 +135,10 @@ export function load(storage, now = Date.now()) {
 
 export function save(storage, state, now = Date.now()) {
   state.savedAt = now;
-  try { storage && storage.setItem(SAVE_KEY, JSON.stringify({ ...state, drones: undefined, swarm: state.swarm ? true : null })); } catch (_) { /* private mode etc. */ }
+  // Drone bodies are runtime-only, but cargo in flight is saved so it isn't lost (0.9.1.1).
+  // Older saves simply have no droneCargo field, which reads as nothing in flight.
+  const droneCargo = (state.drones || []).map(d => (Number.isFinite(d.carry) && d.carry > 0 ? d.carry : 0));
+  try { storage && storage.setItem(SAVE_KEY, JSON.stringify({ ...state, drones: undefined, droneCargo, swarm: state.swarm ? true : null })); } catch (_) { /* private mode etc. */ }
 }
 
 export function clear(storage) {
@@ -157,4 +162,17 @@ export function recoverHaul(s, ex) {
   const mined = [...new Set(ex.mined.filter(id => valid.has(id)))];
   const bound = mined.reduce((n, id) => n + nodeYield(s, AST.nodes.find(x => x.id === id)), 0);
   return Math.min(nonNegInt(ex.haul), bound);
+}
+
+/**
+ * Scrap carried by drones at save time, credited once on load. Drones are rebuilt empty on load, so the
+ * next save records no cargo and the same scrap can't be awarded twice. Each drone's load is bounded by
+ * the most a single job can carry: a full recycler hopper or the largest drifted debris at the saved
+ * (already sanitized) upgrade levels.
+ */
+export function recoverDroneCargo(s, cargo) {
+  if (!Array.isArray(cargo)) return 0;
+  const rank = UPGRADE_TRACKS.reduce((n, t) => n + level(s, t.id), 0);
+  const perDrone = Math.max(HOPPER_CAP + 4 * level(s, 'recycler'), 3 + Math.floor(rank / 8));
+  return cargo.slice(0, s.droneCount).reduce((n, c) => n + Math.min(perDrone, nonNegInt(c)), 0);
 }
