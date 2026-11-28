@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { newState, sanitize, load, save, SAVE_KEY } from '../src/state.js';
 import {
   interact, tick, syncDoors, objectiveTarget, currentObjective, powerCap, powerFree,
-  targetPos, applyOffline, describe, workTime, findDriftSpot, maxOxygen, stationRank, upgradeCost, trackBlocked, trackById, level, hopperCap,
+  targetPos, applyOffline, describe, workTime, findDriftSpot, maxOxygen, stationRank, activeBreaches, nestOptions, driftMax, shieldMax, upgradeCost, trackBlocked, trackById, level, hopperCap,
 } from '../src/systems.js';
-import { pathToAdjacent, findPath, passable, liveDebris, AST, mitePath } from '../src/map.js';
+import { pathToAdjacent, findPath, passable, liveDebris, AST, mitePath, generateAsteroid, hazardAt } from '../src/map.js';
 import { DEBRIS, MACHINES, DOORS, SPAWN, RECYCLE_INTERVAL, HOPPER_CAP, DRIFT_MAX, DRIFT_INTERVAL, BREACH, EGG_SPOT } from '../src/data.js';
 
 const memoryStorage = () => {
@@ -370,12 +370,12 @@ test('turrets kill mites; an undefended egg loses its shield and some scrap', ()
 
 test('feeding the egg three times hatches Lumen', () => {
   const s = newState();
-  s.flags.egg = true; s.crystals = 8;
+  s.flags.egg = true; s.eggs.lumen = 0; s.crystals = 8;
   const nest = { type: 'nest', id: 'nest' };
   assert.ok(interact(s, nest).ok);
   assert.ok(interact(s, nest).ok);
   assert.equal(interact(s, nest).ok, false, 'needs 9 crystals in total');
-  assert.equal(s.eggWarmth, 2);
+  assert.equal(s.eggs.lumen, 2);
   s.crystals = 3;
   const r = interact(s, nest);
   assert.ok(r.events.some(e => e.type === 'hatch'));
@@ -386,14 +386,14 @@ test('feeding the egg three times hatches Lumen', () => {
 test('Lumen pulses at mites near the engineer and boosts crystal yields', () => {
   const s = newState();
   for (const d of DOORS) s.doors[d.id] = true;
-  s.flags.mites = true; s.flags.hatched = true; s.swarmTimer = 0;
+  s.flags.mites = true; s.flags.hatched = true; s.hatched.lumen = true; s.companion = 'lumen'; s.swarmTimer = 0;
   s.player = { ...BREACH, x: BREACH.x - 1 };
   let pulses = 0;
   for (let i = 0; i < 400 && s.swarmCount < 2; i++) for (const e of tick(s, 0.1)) if (e.type === 'lumenPulse') pulses++;
   assert.ok(pulses > 0, 'Lumen pulsed');
   assert.equal(s.swarmsCleared, 1, 'Lumen alone can stop a small swarm at the breach');
   const a = onAsteroid();
-  a.flags.hatched = true;
+  a.flags.hatched = true; a.companion = 'lumen';
   interact(a, { type: 'node', id: 'n1' });
   assert.equal(a.expedition.haul, 3);
 });
@@ -407,4 +407,127 @@ test('the courier is repaired in three ordered stages, then charts sectors', () 
   assert.equal(s.crystals, 12);
   assert.ok(interact(s, c).events.some(e => e.type === 'courierReady'));
   assert.ok(describe(s, c).upgrades.some(u => u.id === 'sector'), 'sector charting offered once repaired');
+});
+
+// ---------- 1.0 expansion ----------
+
+test('procedural asteroids: every node, egg and the pod are reachable across seeds and sectors', () => {
+  const sigs = new Set();
+  for (let seed = 1; seed <= 120; seed++) {
+    const sector = seed % 12;
+    const a = generateAsteroid(seed * 7919, { sector, egg: seed % 3 ? null : 'tide' });
+    const s = newState(); s.scene = 'asteroid'; s.expedition = { mined: [], o2: 99, haul: 0 };
+    sigs.add(a.nodes.map(n => `${n.x},${n.y}`).join(';'));
+    assert.ok(a.nodes.length >= 6, `seed ${seed}: ${a.nodes.length} nodes`);
+    assert.ok(!hazardAt(a.spawn.x, a.spawn.y), 'never land on a hazard');
+    for (const n of a.nodes) assert.ok(pathToAdjacent(s, a.spawn, n), `seed ${seed}: node ${n.id} unreachable`);
+    if (a.egg) assert.ok(pathToAdjacent(s, a.spawn, a.egg), `seed ${seed}: egg unreachable`);
+    assert.ok(pathToAdjacent(s, a.spawn, a.pod), 'pod reachable');
+  }
+  assert.ok(sigs.size > 110, 'layouts differ between seeds');
+});
+
+test('deeper sectors are larger and more hazardous', () => {
+  const shallow = generateAsteroid(99, { sector: 0 }), sh = { n: shallow.nodes.length, h: shallow.hazards.length };
+  const deep = generateAsteroid(99, { sector: 12 });
+  assert.ok(deep.nodes.length > sh.n);
+  assert.ok(deep.hazards.length > sh.h);
+});
+
+test('vents cost oxygen once per eruption, radiation drains while standing in it', () => {
+  const s = onAsteroid();
+  const vent = AST.hazards.find(h => h.type === 'vent');
+  s.player = { x: vent.x, y: vent.y };
+  // advance to the start of an eruption
+  s.expedition.time = vent.period - vent.phase % vent.period - 0.05;
+  const o2 = s.expedition.o2;
+  let hits = 0;
+  for (let i = 0; i < 20; i++) for (const e of tick(s, 0.1)) if (e.type === 'ventHit') hits++;
+  assert.equal(hits, 1);
+  assert.ok(o2 - s.expedition.o2 > 8, 'eruption cost oxygen');
+  const rad = { type: 'rad', x: s.player.x, y: s.player.y };
+  AST.hazards.push(rad);
+  AST.hazards.splice(AST.hazards.indexOf(vent), 1);
+  const before = s.expedition.o2;
+  tick(s, 1);
+  assert.ok(before - s.expedition.o2 > 2, 'radiation drains faster than normal');
+});
+
+test('the route steers around hazards when a safe detour exists', () => {
+  generateAsteroid(4242, { sector: 6 });
+  const s = newState(); s.scene = 'asteroid'; s.expedition = { mined: [], o2: 99, haul: 0 };
+  let avoided = 0, total = 0;
+  for (const n of AST.nodes) {
+    const p = pathToAdjacent(s, AST.spawn, n); if (!p) continue;
+    total++; if (!p.slice(1).some(t => hazardAt(t.x, t.y))) avoided++;
+  }
+  assert.ok(avoided >= total - 2, `${avoided}/${total} routes avoid hazards`);
+});
+
+test('swarms grow to several breaches and three enemy types', () => {
+  const s = newState();
+  for (const d of DOORS) s.doors[d.id] = true;
+  s.flags.mites = true; s.swarmCount = 9; s.swarmTimer = 0;
+  assert.equal(activeBreaches(s).length, 5);
+  tick(s, 0.1);
+  assert.ok(s.swarm.paths.length >= 3, `${s.swarm.paths.length} breaches in use`);
+  const kinds = new Set(s.swarm.queue.map(q => q.type).concat(s.swarm.mites.map(m => m.type)));
+  assert.deepEqual([...kinds].sort(), ['brute', 'mite', 'skitter']);
+  // An undefended brute knocks 3 points off the shield
+  const shield = s.eggShield;
+  let hit = null;
+  // keep the shield topped up so the swarm lasts until the slow brutes arrive
+  for (let i = 0; i < 6000 && !hit && s.swarm; i++) for (const e of (s.eggShield = shieldMax(s), tick(s, 0.1))) if (e.type === 'eggHit' && e.enemy === 'brute') hit = e;
+  assert.ok(hit, 'a brute reached the nest');
+});
+
+test('eggs of every species turn up on expeditions; one companion at a time', () => {
+  const s = newState();
+  Object.assign(s.machines, { reactor: true, shuttle: true });
+  s.flags.egg = true; s.hatched.lumen = true; s.companion = 'lumen'; s.flags.hatched = true;
+  for (let i = 0; i < 40 && Object.keys(s.eggs).length < 3; i++) {
+    interact(s, { type: 'machine', id: 'shuttle' });
+    if (AST.egg) interact(s, { type: 'egg', id: 'egg' });
+    interact(s, { type: 'pod', id: 'pod' });
+  }
+  assert.deepEqual(Object.keys(s.eggs).sort(), ['cinder', 'shade', 'tide']);
+  s.crystals = 100;
+  const nest = { type: 'nest', id: 'nest' };
+  for (let i = 0; i < 3; i++) interact(s, { ...nest, upgrade: 'feed:cinder' });
+  assert.ok(s.hatched.cinder);
+  assert.equal(s.companion, 'cinder', 'the newly hatched alien becomes the companion');
+  assert.ok(nestOptions(s).some(o => o.id === 'bond:lumen'), 'Lumen can be swapped back in');
+  // Cinder: +1 scrap per salvage
+  const before = s.scrap;
+  interact(s, { type: 'debris', id: 'c1' });
+  assert.equal(s.scrap - before, 3);
+  assert.ok(interact(s, { ...nest, upgrade: 'bond:lumen' }).ok);
+  assert.equal(s.companion, 'lumen');
+});
+
+test('rank doors open the expansion wing; its machines work', () => {
+  const s = newState();
+  s.machines.reactor = true; s.upgrades.reactor = 3;
+  syncDoors(s);
+  assert.ok(s.doors.hydro, 'hydroponics opens at rank 3');
+  assert.ok(!s.doors.vault);
+  s.machines.garden = true;
+  tick(s, 200);
+  assert.ok(s.garden >= 4);
+  interact(s, { type: 'machine', id: 'garden' });
+  assert.ok(s.crystals >= 4);
+  const base = driftMax(s);
+  s.machines.magnet = true;
+  assert.equal(driftMax(s), base + 4);
+  const sh = shieldMax(s);
+  s.machines.projector = true;
+  assert.equal(shieldMax(s), sh + 5);
+});
+
+test('pre-1.0 saves keep Lumen as the companion', () => {
+  const s = sanitize({ version: 9, flags: { egg: true, hatched: true }, machines: { reactor: true } });
+  assert.equal(s.companion, 'lumen');
+  assert.ok(s.hatched.lumen);
+  const e = sanitize({ version: 9, flags: { egg: true }, eggWarmth: 2 });
+  assert.equal(e.eggs.lumen, 2);
 });
