@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Visual pass 0.9.6: Flight console and station telemetry
+
+A compact, labelled resource console includes power utilization, oxygen remaining, current location and station rank. The gold flight directive can be expanded or collapsed with a dedicated control; selecting an object on a narrow screen collapses it to keep more deck visible. A scrollable inspection panel keeps its primary action separate from upgrade cards, which display level, progress, actual next cost, resource shortages and the existing recommendation. The Station button opens a read-only live deck schematic derived from room and door coordinates, with power/access states, current room, rank, repaired systems and production/defense readings. Simulation continues while the overview is open; it closes on scene changes. Keyboard confirmation uses the enabled primary action, while focused buttons keep native activation. No gameplay, economy, collision or save changes.
+
 ## Visual pass 0.9.5: Station atmosphere and restoration lighting
 
 Each of the eight station rooms has a distinct powered color, two mounted service lamps and live instrument panels. Unpowered accessible areas retain dim amber emergency lights; restored rooms ease into steady, colored illumination with staggered lamp warm-up. Inset deck power conduits carry slow traveling highlights when powered. Soft light pools and machine bounce illumination are clipped to room floors beneath the characters and objects. Localized ventilation vapor and grime fade as each room's primary system is repaired (the M-12 uses its final repair stage). The wall fixtures inherit the existing occlusion fade. New ambient movement respects the device's reduced-motion setting at renderer creation. No changes to gameplay, collision, power allocation, saves or expedition art.

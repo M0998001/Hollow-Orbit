@@ -6,11 +6,11 @@ import {
   interact, tick, syncDoors, applyOffline, workTime, targetPos, isInteractive,
   objectiveTarget, roomLit, currentObjective, describe,
 } from './systems.js';
-import { createRenderer } from './render.js?v=095';
-import { createWalkRig, advanceWalk } from './gait.js?v=095';
-import { createUI } from './ui.js?v=095';
-import { sfx, unlock, isMuted, setMuted } from './audio.js?v=095';
-import { createIntro, advanceIntro, introMoment, needsIntro, INTRO_DURATION } from './intro.js?v=095';
+import { createRenderer } from './render.js?v=096';
+import { createWalkRig, advanceWalk } from './gait.js?v=096';
+import { createUI } from './ui.js?v=096';
+import { sfx, unlock, isMuted, setMuted } from './audio.js?v=096';
+import { createIntro, advanceIntro, introMoment, needsIntro, INTRO_DURATION } from './intro.js?v=096';
 
 const storage = (() => { try { return window.localStorage; } catch (_) { return null; } })();
 const canvas = document.getElementById('game');
@@ -39,7 +39,7 @@ function makeEngineer(tile) {
 
 const renderer = createRenderer(canvas);
 const ui = createUI({
-  onAction: () => { if (!opening && !travel && selection && !busyWith(selection)) useTarget(selection); },
+  onAction: () => { if (!opening && !travel && selection && !busyWith(selection)) useTarget({ type: selection.type, id: selection.id }); },
   onDeselect: () => { cancelAction(); selection = null; },
   onToggleSound: () => { setMuted(!isMuted()); ui.setSound(!isMuted()); },
   onRestart: restart,
@@ -432,6 +432,8 @@ window.addEventListener('keydown', e => {
   if (opening) { if(e.key==='Escape'&&opening.phase!=='briefing'){e.preventDefault();openingBriefing();} return; }
   if (travel) { if (e.key === 'Escape') { e.preventDefault(); finishTravel(); } return; }
   if (ui.modalOpen()) return;
+  // Native button activation must not also confirm the selected world target.
+  if (e.target?.closest?.('button, .insp-scroll') && e.key !== 'Escape') return;
   const dir = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0] }[e.key];
   if (dir) {
     e.preventDefault();
@@ -439,7 +441,7 @@ window.addEventListener('keydown', e => {
     const next = { x: from.x + dir[0], y: from.y + dir[1] };
     if (passable(state, next.x, next.y)) { selection = null; walkTo(next); }
   } else if ((e.key === 'Enter' || e.key === ' ') && selection) {
-    e.preventDefault(); if (!busyWith(selection)) useTarget(selection);
+    e.preventDefault(); if (!busyWith(selection)) ui.confirmPrimary();
   } else if (e.key === 'Escape') { cancelAction(); selection = null; }
 });
 
