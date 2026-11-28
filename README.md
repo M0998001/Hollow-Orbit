@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Visual pass 0.9.4: Defenses, drones, courier and Lumen
+
+Arc turrets grow a larger pedestal, capacitor banks and induction rings with local turret upgrades and arc research at levels 3/6/10. Electrical effects originate at the upgraded emitter and follow real zap events. Drones retain the same ivory/orange silhouette but gain wider armored rotors, reinforced shells and upgraded sensor lights at thruster milestones. The M-12 retains the opening's silhouette, with exposed crash damage, visible hull patches, restored engine housings and a violet attuned navigation core. Sector levels 5/15/30 add survey sensors; parked engines no longer fire exhaust inside the station. Lumen develops larger translucent fins, extra tendrils, glowing markings and crown filaments at bond levels 3/6/10, in both station and expedition scenes. Its pulse is drawn at the engineer's gameplay position using the existing pulse range. These are presentation-only changes.
+
 ## Visual pass 0.9.3: Industrial processing and manufacturing
 
 The recycler and fabricator now evolve at levels 3, 6 and 10. The recycler gains a taller storage hopper, compression teeth, powered feed conveyor, additional rollers and an optical sorting head. Stored metal and the fill gauge reflect actual hopper capacity; processing stops when the hopper is full. The fabricator gains reinforced rails, material feeds, an articulated second tool head and an inspection scanner, with a single part visibly taking shape during production. The tool motion, progress ring and conveyor use actual production timing from the existing rules. Both machines retain their damaged and idle states, original footprint, gameplay and save compatibility.

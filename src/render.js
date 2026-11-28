@@ -1,7 +1,7 @@
 // Canvas renderer: isometric station, lighting, effects and hit testing.
 import { COURIER_STAGES, MAP_W, MAP_H, ROOMS, DOORS, MACHINES, CRAFT_TIME, DRONE_WORK, BREACH, EGG_SPOT, EGG_SHIELD } from './data.js';
 import { tileAt, roomAt, doorAt, isDoorOpen, liveDebris, FLOOR, WALL, DOOR, AST, AST_W, AST_H, astTileAt, machineActive } from './map.js';
-import { isRestored, roomLit, roomAccessible, powerCap, targetPos, hopperCap, mitePos, craftTime, level, droneWorkProgress, maxDrones, recycleInterval, recycleYield } from './systems.js';
+import { isRestored, roomLit, roomAccessible, powerCap, targetPos, hopperCap, mitePos, craftTime, level, droneWorkProgress, maxDrones, recycleInterval, recycleYield, lumenRange } from './systems.js';
 
 export const TW = 64, TH = 32;
 export const WALL_H = 58, DOOR_H = 66;
@@ -13,6 +13,10 @@ export const reactorArtHeight = (tier) => [43,50,57,64][tier];
 // Shared by machine drawings and picking. These are art extents, not collision.
 export const recyclerArtHeight = tier => [43,48,54,60][tier];
 export const fabricatorArtHeight = tier => [47,51,57,63][tier];
+// Local turret upgrade and shared capacitor research are separate visual inputs.
+export const turretEmitterHeight = (tier,heavy) => 32+tier*5+(heavy?5:0);
+export const courierSensorTier = n => n>=30?3:n>=15?2:n>=5?1:0;
+export const lumenArtScale = tier => [1,1.10,1.21,1.32][tier];
 export const processingPhase = (elapsed,duration) => Math.max(0,Math.min(1,elapsed/Math.max(.001,duration)));
 export function dockBerthLayout(capacity){
   // Three front sockets, then individual modules installed along the rear rail.
@@ -277,10 +281,10 @@ export function createRenderer(canvas) {
   // ---------- opening cinematic: Emergency Arrival ----------
   // Separate private courier, not the KX-07 survey shuttle found later.
   // `idle` (0-1) overrides thrust for a parked courier (used by the Access Port berth).
-  function introCourier(x,y,scale,angle,t,failed=false,idle=null){
+  function introCourier(x,y,scale,angle,t,failed=false,idle=null,berth=null){
     ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(scale,scale);
     const ink='#111e2b',alloy=eqMetal(-35,-69,70,91,'#e2dfd1','#8b9ea4','#43596a');
-    const thrust=idle!==null?idle*(.85+.15*Math.sin(t*.02)):failed?(Math.sin(t*.021)>.6? .26:0):.9+.1*Math.sin(t*.039);
+    const thrust=berth!==null?0:idle!==null?idle*(.85+.15*Math.sin(t*.02)):failed?(Math.sin(t*.021)>.6? .26:0):.9+.1*Math.sin(t*.039);
     if(thrust){
       const len=39*thrust;
       for(const xx of [-13,13]){
@@ -305,7 +309,39 @@ export function createRenderer(canvas) {
     poly([[-17,-16],[0,-10],[17,-16],[15,-10],[0,-4],[-15,-10]],'#5195ae',ink,.8);
     eqRect(-5,-2,10,10,2,'#6f8792',ink);line(-3,2,3,2,'#273c4c',1);
     ctx.font='bold 6px monospace';ctx.textAlign='center';ctx.fillStyle='#d8e7e5';ctx.fillText('M-12',0,-6);
-    if(failed){eqDamage(10,-2,10,14);line(14,4,25,9,'#dc906a',1.8);
+    if(berth!==null){
+      const {stage,sensors}=berth;
+      if(stage===0){
+        poly([[18,-21],[29,-6],[24,8],[17,2]],'#262d36',ink,1);
+        eqCable([[18,-15],[28,-8],[21,1]],'#b77955',1.8);
+        eqDamage(-16,-26,9,20);eqDamage(11,-3,12,15);
+        line(14,4,25,9,'#b97d60',1.5);
+      }else{
+        for(const d of [-1,1]){
+          poly([[d*16,-26],[d*23,-12],[d*18,0],[d*14,-5]],'#c6cdc7',ink,.9);
+          for(const y of [-19,-10])ellipse(d*17,y,1.25,1,'#405663','#b3c1c3',.6);
+        }
+      }
+      if(stage>=2){
+        for(const d of [-1,1]){
+          eqRect(d*13-6,-7,12,22,3,'#748d98',ink,1);
+          for(let i=0;i<3;i++)line(d*13-4,-3+i*4,d*13+4,-3+i*4,'#294b5b',1.1);
+          ellipse(d*13,15,5.6,3,'#293e4c','#b7c6c9',1);
+          glow('#79e0f2',5,()=>ellipse(d*13,15,2.7,1.4,'#a4edf4'));
+        }
+      }
+      if(stage>=3){
+        eqRect(-6,-5,12,11,2,'#38334f','#b3a1cd',1);
+        glow('#bf93fa',7,()=>poly([[0,-5],[4,0],[0,5],[-4,0]],'#e5caff',ink,.6));
+        for(const d of [-1,1]){
+          line(d*6,-1,d*16,-5,'#ad88df',1.3);
+          if(sensors>=1){eqRect(d*27-3,-2,6,11,1.5,'#7e96a1',ink);ellipse(d*27,0,1.5,1.3,'#b9f6ef');}
+          if(sensors>=2){line(d*28,-2,d*33,-10,'#aebfc4',1.6);ellipse(d*33,-10,2.5,1.7,'#81cfdc',ink,.7);}
+          if(sensors>=3){poly([[d*31,4],[d*40,-1],[d*40,8],[d*34,11]],'#95abb6',ink,.9);line(d*34,5,d*39,2,'#c8b0fa',1.5);}
+        }
+      }
+    }
+    if(failed&&berth===null){eqDamage(10,-2,10,14);line(14,4,25,9,'#dc906a',1.8);
       for(let i=0;i<7;i++){const k=(t*.0017+i*.137)%1;ctx.save();ctx.globalAlpha=(1-k)*.9;line(17+k*15,6+k*29,18+k*20,10+k*33,'#ffb76d',1.3);ctx.restore();}
     }
     ctx.restore();
@@ -1262,20 +1298,27 @@ export function createRenderer(canvas) {
   }
 
   // One maintenance drone chassis, shared by dormant and active units.
-  function droneChassis(t,i,active,working,carry,grip=0,extension=0){
+  function droneChassis(t,i,active,working,carry,grip=0,extension=0,tier=0){
     const ink=equipmentInk,ivory=active?'#dddccc':'#77848a',trim=active?'#e39a56':'#906949';
     const lamp=working?'#ffd17c':active?'#82f3d7':'#bb635f';
+    if(!active)tier=0;
+    const rotorR=8+tier*.8,rotorX=14+tier*1.3;
     // Twin ducted rotors, steel booms and the compact central chassis.
     for(const side of [-1,1]){
-      line(side*5,-3,side*14,-4,ink,5);line(side*5,-3,side*14,-4,'#788e99',2.6);
-      ellipse(side*14,-4,8,5.1,'#304752',ink,1.1);
-      ellipse(side*14,-5,6.2,3.7,'#152936','#9cafb0',.8);
+      line(side*5,-3,side*rotorX,-4,ink,5+tier);line(side*5,-3,side*rotorX,-4,'#788e99',2.6+tier*.5);
+      ellipse(side*rotorX,-4,rotorR,5.1+tier*.4,'#304752',ink,1.1);
+      ellipse(side*rotorX,-5,rotorR-1.8,3.7+tier*.35,'#152936','#9cafb0',.8);
+      if(tier>=1){
+        ellipse(side*rotorX,-5,rotorR-.6,4.6+tier*.35,null,'#d8d9ca',1.35);
+        line(side*(rotorX-3),0,side*(rotorX+3),0,trim,1.6);
+      }
       if(active){
-        ctx.save();ctx.translate(side*14,-5);ctx.scale(1,.55);ctx.rotate(t*.035*side+i);
-        line(-5,0,5,0,'#b5d7df',1.4);line(0,-5,0,5,'#91b5c4',1.1);ctx.restore();
-        ellipse(side*14,-5,5.5,3,'#b7dce422');
+        ctx.save();ctx.translate(side*rotorX,-5);ctx.scale(1,.55);ctx.rotate(t*(.035+tier*.008)*side+i);
+        line(-rotorR+3,0,rotorR-3,0,'#b5d7df',1.4);line(0,-rotorR+3,0,rotorR-3,'#91b5c4',1.1);ctx.restore();
+        ellipse(side*rotorX,-5,rotorR-2.5,3+tier*.3,'#b7dce422');
       }else{line(side*14-4,-6,side*14+4,-4,'#7d8f96',1.1);}
-      ellipse(side*14,-5,1.5,1.1,trim);
+      ellipse(side*rotorX,-5,1.5,1.1,trim);
+      if(tier>=2){eqRect(side*rotorX-4,-1,8,4,1.2,'#4c6474',ink,.7);glow(lamp,4,()=>ellipse(side*rotorX,2,2.2,1.1,lamp));}
     }
     poly([[-10,-4],[-7,-10],[7,-10],[11,-4],[10,4],[0,8],[-10,4]],eqMetal(-10,-10,21,18,'#f3e8d1',ivory,'#536c78'),ink,1.2);
     poly([[-10,0],[0,4],[10,0],[10,4],[0,8],[-10,4]],'#3c5360',ink,.8);
@@ -1284,6 +1327,15 @@ export function createRenderer(canvas) {
     glow(lamp,active?6:3,()=>eqRect(-4,-1.5,8,2.8,1.3,lamp,null));
     ellipse(-7,2,1.2,1.1,ivory);ellipse(7,2,1.2,1.1,ivory);
     line(5,-9,7,-14,'#9fb4b8',1.2);ellipse(7,-14,1.4,1.3,lamp,ink,.6);
+    if(tier>=2)for(const side of [-1,1]){
+      poly([[side*8,-8],[side*12,-4],[side*11,3],[side*8,4]],'#819aa6',ink,.75);
+      eqRect(side*9-2,-3,4,3,.8,lamp,null);
+    }
+    if(tier>=3){
+      eqRect(-4,-14,8,5,1.4,'#465e6c',ink,.7);
+      glow(lamp,5,()=>eqRect(-2.5,-13,5,2,1,lamp,null));
+      line(-6,-10,-9,-15,'#b3c5ca',1.3);
+    }
     // Gripper fingers carry a real little metal bundle, not a floating dot.
     if(working||carry||extension>0){
       const len=5+extension*12,open=3+4*(1-grip);
@@ -1616,7 +1668,7 @@ export function createRenderer(canvas) {
       ctx.restore();
     }
     ctx.save();ctx.translate(p.x,p.y-hover);
-    droneChassis(t,i,true,working,carry,v.grip,v.extension);ctx.restore();
+    droneChassis(t,i,true,working,carry,v.grip,v.extension,machineVisualTier(level(state,'drones')));ctx.restore();
     if(carry){
       // Only show lifted cargo after the rules award it. Interpolate from
       // the last work position into the closed gripper, then carry it home.
@@ -1689,19 +1741,32 @@ export function createRenderer(canvas) {
     rings = rings.filter(r => r.t < 0.9);
     shake = Math.max(0, shake - dt * 30);
   }
-  function drawEffects() {
+  function drawEffects(state) {
     for (const z of zaps) {
-      const a = project(z.from.x, z.from.y), b = project(z.to.x, z.to.y);
-      const x1 = a.x, y1 = a.y - 34, x2 = b.x, y2 = b.y - 6;
-      ctx.globalAlpha = 1 - z.t / 0.16;
-      glow('#7ff3ff', 12, () => {
-        ctx.beginPath(); ctx.moveTo(x1, y1);
-        for (let i = 1; i < 6; i++) {
-          const k = i / 6;
-          ctx.lineTo(x1 + (x2 - x1) * k + (Math.random() - 0.5) * 10, y1 + (y2 - y1) * k + (Math.random() - 0.5) * 10);
-        }
-        ctx.lineTo(x2, y2); ctx.strokeStyle = '#dcffff'; ctx.lineWidth = 2; ctx.stroke();
+      const a=project(z.from.x,z.from.y),b=project(z.to.x,z.to.y);
+      const pad=MACHINES.find(m=>m.kind==='pad'&&m.x===z.from.x&&m.y===z.from.y);
+      const tier=machineVisualTier(level(state,'arc')),heavy=!!pad&&(state.turretLevels[pad.id]||1)>1;
+      const x1=a.x,y1=a.y-turretEmitterHeight(tier,heavy),x2=b.x,y2=b.y-6;
+      const color=heavy?'#ffcf84':tier>=2?'#b6d7ff':'#7ff3ff';
+      ctx.save();ctx.globalAlpha=Math.max(0,1-z.t/.16);
+      // One strike from a real zap event. Extra arcs terminate on the same target.
+      const pts=[[x1,y1]];
+      for(let i=1;i<7;i++){
+        const k=i/7;pts.push([x1+(x2-x1)*k+Math.sin(i*12.1+z.t*70)*(5+tier*1.7),y1+(y2-y1)*k+Math.cos(i*9.7+z.t*50)*(4+tier)]);
+      }
+      pts.push([x2,y2]);
+      glow(color,10+tier*2,()=>{
+        ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));
+        ctx.strokeStyle=color;ctx.lineWidth=3+tier*.8+(heavy?1:0);ctx.stroke();
+        ctx.strokeStyle='#f0ffff';ctx.lineWidth=1.2+tier*.25;ctx.stroke();
       });
+      if(tier>=1){
+        for(let i=1;i<=tier;i++){
+          const q=pts[1+i];line(q[0],q[1],q[0]+Math.sin(i*4+z.t*60)*9,q[1]-5-i*2,color,.9);
+        }
+      }
+      ellipse(x2,y2,3+tier,2+tier*.5,'#f4ffff',color,.8);
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
     for (const r of rings) {
@@ -1796,12 +1861,12 @@ export function createRenderer(canvas) {
       if (state.flags.mites) drawShield(state, t);
     } });
     list.push({ d: eng.x + eng.y + 0.05, fn: () => drawEngineer(eng, t, state) });
-    if (state.flags.hatched) { followLumen(eng, dt); list.push({ d: lumen.x + lumen.y + 0.04, fn: () => drawLumen(t) }); }
+    if (state.flags.hatched) { followLumen(eng, dt); list.push({ d: lumen.x + lumen.y + 0.04, fn: () => drawLumen(t,state) }); }
     list.sort((p, q) => p.d - q.d);
     for (const item of list) item.fn();
 
     if (f.beacon) drawBeacon(targetPos(f.beacon, state), t);
-    drawEffects();
+    drawEffects(state);
 
     // Darkness with a helmet-lamp hole around the engineer
     if (darkness > 0.01) {
@@ -1832,7 +1897,7 @@ export function createRenderer(canvas) {
       test(AST.pod, { type: 'pod', id: 'pod' }, 56, 30);
     } else {
     for (const d of liveDebris(state)) test(d, { type: 'debris', id: d.id }, d.big ? 40 : 30);
-    for (const m of MACHINES) if (machineActive(state, m)) test(m, { type: 'machine', id: m.id }, m.kind === 'reactor' ? reactorArtHeight(machineVisualTier(isRestored(state,'reactor')?level(state,'reactor'):0))+3 : m.kind === 'recycler' ? recyclerArtHeight(machineVisualTier(isRestored(state,m.id)?level(state,'recycler'):0))+3 : m.kind === 'fabricator' ? fabricatorArtHeight(machineVisualTier(isRestored(state,m.id)?level(state,'fab'):0))+3 : m.kind === 'comms' ? 64 : m.kind === 'pad' ? 44 : 52);
+    for (const m of MACHINES) if (machineActive(state, m)) test(m, { type: 'machine', id: m.id }, m.kind === 'reactor' ? reactorArtHeight(machineVisualTier(isRestored(state,'reactor')?level(state,'reactor'):0))+3 : m.kind === 'recycler' ? recyclerArtHeight(machineVisualTier(isRestored(state,m.id)?level(state,'recycler'):0))+3 : m.kind === 'fabricator' ? fabricatorArtHeight(machineVisualTier(isRestored(state,m.id)?level(state,'fab'):0))+3 : m.kind === 'comms' ? 64 : m.kind === 'pad' ? (isRestored(state,m.id)?turretEmitterHeight(machineVisualTier(level(state,'arc')),(state.turretLevels[m.id]||1)>1)+15:44) : m.kind === 'courier' ? 76 : 52);
     if (state.flags.egg) test(EGG_SPOT, { type: 'nest', id: 'nest' }, 50);
     for (const d of DOORS) if (!isDoorOpen(state,d)) {
       const alpha=hullAlpha.get(hullKey(d.x,d.y))??1;
@@ -1924,28 +1989,60 @@ export function createRenderer(canvas) {
   // ---------- Defense ----------
   function drawPad(state,m,t){
     const p=project(m.x,m.y),built=isRestored(state,m.id);
-    if(!artVisible(p,80))return;
+    if(!artVisible(p,105))return;
     ctx.save();ctx.translate(p.x,p.y);
     if(!built){
       const pulse=.5+.5*Math.sin(t*.005+m.x);
       diamond(0,0,TW*.80,TH*.80,'#27323a','#cda368',1.2);
       diamond(0,0,TW*.59,TH*.59,'#172631','#6c8290',1);
       for(const x of [-15,15])ellipse(x,0,2.1,1.4,'#d3ac71','#24323d',.7);
-      ctx.save();ctx.globalAlpha=.3+pulse*.5;
-      diamond(0,0,TW*.42,TH*.42,null,'#ffcf6e',1.1);ctx.restore();
+      ctx.save();ctx.globalAlpha=.3+pulse*.5;diamond(0,0,TW*.42,TH*.42,null,'#ffcf6e',1.1);ctx.restore();
       ctx.restore();return;
     }
-    const lvl=state.turretLevels[m.id]||1,c=eqBase(34,9,true),charge=lvl>1?'#ffd38c':'#7ff3ff';
-    eqRect(-6,-25,12,15,2,c.left,c.edge);ellipse(0,-25,13,6,c.top,equipmentInk,1);
-    for(const x of [-10,10]){
-      eqRect(x-3,-37,6,13,1.8,c.right,c.edge);
-      eqRect(x-3.5,-36,7,4,1,lvl>1?'#c99554':c.accent);line(x,-34,x*.70,-32,c.edge,2);
+    const heavy=(state.turretLevels[m.id]||1)>1,tier=machineVisualTier(level(state,'arc'));
+    const c=eqBase(heavy?42:35,9,true),ink=equipmentInk,cy=-turretEmitterHeight(tier,heavy);
+    const charge=heavy?'#ffcf84':tier>=2?'#b6d7ff':'#7ff3ff';
+    const shot=zaps.find(z=>z.from.x===m.x&&z.from.y===m.y),flash=shot?Math.max(0,1-shot.t/.16):0;
+    // Fixed, anchored capacitor assembly and armored pedestal.
+    if(heavy||tier>=1){
+      for(const d of [-1,1]){
+        poly([[d*8,-8],[d*21,-2],[d*17,6],[d*7,0]],c.top,ink,1);
+        eqCable([[d*17,-3],[d*19,-12],[d*12,cy+9]],c.accent,1.7);
+      }
     }
-    const g=ctx.createRadialGradient(0,-32,1,0,-32,11);
-    g.addColorStop(0,lvl>1?'#fff4ca':'#f0ffff');g.addColorStop(1,lvl>1?'#ab7336':'#287d8f');
-    glow(charge,8+3*Math.sin(t*.009),()=>ellipse(0,-32,7,8,g,equipmentInk,1));
-    for(let i=-1;i<=1;i++)ellipse(0,-32+i*4,8,2.3,null,'#233a47',.9);
-    if(lvl>1)for(const x of [-10,10])ellipse(x,-15,2,1.7,charge);
+    eqRect(-7,cy+6,14,-cy-10,2.5,eqMetal(-7,cy+6,14,-cy-10,c.top,c.left,c.right),ink,1);
+    ellipse(0,cy+7,13+tier,5,c.top,ink,1);
+    for(const d of [-1,1]){
+      const x=d*(heavy?13:10),w=heavy?8:6;
+      eqRect(x-w/2,cy-4,w,18+tier*2,2,c.right,c.edge);
+      eqRect(x-w/2+.8,cy-3,w-1.6,5,1,c.accent,ink,.6);
+      if(tier>=1){
+        for(let j=0;j<tier;j++)eqRect(x-w/2+1.2,cy+4+j*4,w-2.4,2,1,charge,null);
+      }
+      if(heavy){eqRect(x-w/2,cy+13,w,5,1,c.top,ink);line(x,cy+19,x,-6,c.edge,1.3);}
+      // Electrode arms converge at the single actual emitter.
+      line(x,cy+1,d*5,cy-3,ink,4.2);line(x,cy+1,d*5,cy-3,c.edge,2.3);
+    }
+    const r=6+tier*.8+(heavy?1:0),g=ctx.createRadialGradient(0,cy,1,0,cy,r+3);
+    g.addColorStop(0,heavy?'#fff5d6':'#f1ffff');g.addColorStop(1,heavy?'#aa6e34':'#386c98');
+    glow(charge,7+tier*2+flash*10,()=>ellipse(0,cy,r,r+1,g,ink,1));
+    for(let j=0;j<2+tier;j++){
+      const yy=cy-r*.65+j*(r*1.3)/(1+tier);
+      ellipse(0,yy,r+1.5,2.5,null,'#243b4a',.9);
+    }
+    if(tier>=2){
+      const ang=t*.004+m.x;
+      ellipse(0,cy,r+5,5,null,'#9dbcca',1);
+      glow(charge,4,()=>ellipse(Math.cos(ang)*(r+5),cy+Math.sin(ang)*5,1.7,1.2,charge));
+    }
+    if(tier>=3){
+      for(const d of [-1,1]){
+        line(d*14,cy+3,d*17,cy-10,c.edge,2.2);
+        line(d*17,cy-10,d*6,cy-12,c.top,2);
+        ellipse(d*6,cy-12,2,1.6,charge,ink,.7);
+      }
+    }
+    if(flash>0)glow(charge,10,()=>ellipse(0,cy,r*flash+2,r*flash+2,'#eaffff'));
     statusLight(0,-5,true,t);ctx.restore();
   }
   function drawMite(pos,mite,t,swarm){
@@ -2022,24 +2119,32 @@ export function createRenderer(canvas) {
 
   // ---------- M-12 courier berth (milestone 0.8) ----------
   // Reuses the opening cinematic's courier art so the wreck is recognisably the same ship.
-  function drawCourierBerth(state, m, t) {
-    const p = project(m.x, m.y);
-    if (!artVisible(p, 120)) return;
-    const stage = state.courierStage, ready = stage >= COURIER_STAGES.length;
-    // Scorched deck and a skid scar from the crash landing
-    ctx.save(); ctx.globalAlpha = ready ? 0.35 : 0.7;
-    ellipse(p.x, p.y + 2, 54, 22, '#0b0d12aa');
-    line(p.x + 14, p.y + 6, p.x + 58, p.y + 26, '#1b1a1d', 6);
-    line(p.x + 16, p.y + 4, p.x + 54, p.y + 22, '#d0844f55', 1);
-    ctx.restore();
-    // Landing skids
-    for (const dx of [-16, 16]) { line(p.x + dx, p.y - 8, p.x + dx * 1.3, p.y + 3, '#7e93a1', 2.4); eqRect(p.x + dx * 1.3 - 5, p.y + 1, 10, 3, 1.2, '#3f515e'); }
-    const idle = stage >= 2 ? (ready ? 0.32 : 0.16) : null;
-    introCourier(p.x, p.y - 30, 0.82, -0.42, t, stage < 2, idle);
-    // Repair evidence: fresh hull plates, then a violet nav-core glow once attuned
-    if (stage >= 1) for (const [dx, dy] of [[-13, -46], [9, -36]]) eqRect(p.x + dx - 4, p.y + dy - 3, 8, 6, 1.2, '#c9ccc2', '#111e2b', 0.7);
-    if (ready) glow('#bd82f6', 16, () => ellipse(p.x - 9, p.y - 58, 4, 4, '#e9d8ff'));
-    badge(p.x, p.y + 22, ready ? `M-12 · SECTOR ${level(state, 'sector') + 1}` : `M-12 · ${stage}/${COURIER_STAGES.length}`, ready ? '#d7b8ff' : '#ffcf6e');
+  function drawCourierBerth(state,m,t){
+    const p=project(m.x,m.y),stage=state.courierStage,ready=stage>=COURIER_STAGES.length;
+    if(!artVisible(p,135))return;
+    const sectors=level(state,'sector'),sensors=ready?courierSensorTier(sectors):0;
+    // Berth service platform and fading crash scar. Never thrust indoors.
+    ctx.save();ctx.globalAlpha=ready?.28:.65;
+    ellipse(p.x,p.y+2,42,18,'#0b0d12aa');
+    line(p.x+12,p.y+6,p.x+47,p.y+23,'#1b1a1d',5);ctx.restore();
+    deckRect(p,-.46,-.46,.46,.46,'#283946','#728c98',.9);
+    for(const d of [-1,1]){
+      const q=deckPoint(p,d*.34,.33);
+      ellipse(q[0],q[1],5.5,2.5,'#3d515e','#8399a4',.8);
+      line(q[0],q[1]-1,q[0]+d*4,q[1]-10,stage?'#9caeb6':'#736d68',2.3);
+    }
+    if(stage<2){
+      // External repair stands and service cable at the damaged engine.
+      eqRect(p.x-24,p.y-12,6,13,1.2,'#b3834f','#273744');
+      eqRect(p.x+18,p.y-9,6,10,1.2,'#b3834f','#273744');
+      eqCable([[p.x+22,p.y+2],[p.x+29,p.y+6],[p.x+34,p.y-1]],'#d09757',1.8);
+    }
+    introCourier(p.x,p.y-25,.70,-.42,t,false,0,{stage,sensors});
+    if(ready){
+      const color='#d7b8ff';
+      for(const x of [-19,19])glow(color,5,()=>ellipse(p.x+x,p.y+4,1.8,1.2,color));
+    }
+    badge(p.x,p.y+22,ready?`M-12 · SECTOR ${sectors+1}`:`M-12 · ${stage}/${COURIER_STAGES.length}`,ready?'#d7b8ff':'#ffcf6e');
   }
 
   // ---------- Lumen, the hatchling ----------
@@ -2055,26 +2160,31 @@ export function createRenderer(canvas) {
     lumen.pulse = Math.max(0, lumen.pulse - dt);
   }
   function lumenPulse() { lumen.pulse = 0.6; }
-  function drawLumen(t) {
+  function drawLumen(t,state) {
     const p = project(lumen.x, lumen.y);
     if (!artVisible(p, 80)) return;
-    const hover = 38 + Math.sin(t * 0.0032) * 4, flap = Math.sin(t * 0.012);
+    const tier=machineVisualTier(level(state,'lumen')),scale=lumenArtScale(tier);
+    const hover=38+tier*2+Math.sin(t*.0032)*(4+tier*.3),flap=Math.sin(t*(.012-tier*.001));
     const breathe = 0.5 + 0.5 * Math.sin(t * 0.0035);
-    ellipse(p.x, p.y + 2, 9, 3.6, '#0505109c');
+    ellipse(p.x,p.y+2,9*scale,3.6*scale,'#0505109c');
     // Pulse ring at floor level (range indicator during a swarm zap)
     if (lumen.pulse > 0) {
       const k = 1 - lumen.pulse / 0.6;
       ctx.save(); ctx.globalAlpha = (1 - k) * 0.8;
-      ellipse(p.x, p.y, 18 + k * 120, 9 + k * 60, '#bd82f614', '#d7b8ff', 2);
+      const origin=project(state.player.x,state.player.y),radius=lumenRange(state)*Math.SQRT2*TW/2*(.12+.88*k);
+      ellipse(origin.x,origin.y,radius,radius/2,'#bd82f60c','#d7b8ff',1.5+tier*.4);
       ctx.restore();
     }
-    ctx.save(); ctx.translate(p.x, p.y - hover);
+    ctx.save(); ctx.translate(p.x, p.y - hover);ctx.scale(scale,scale);
     // Halo
     const halo = ctx.createRadialGradient(0, 0, 1, 0, 0, 30);
     halo.addColorStop(0, 'rgba(189,130,246,' + (0.30 + breathe * 0.18 + lumen.pulse * 0.5) + ')'); halo.addColorStop(1, 'rgba(189,130,246,0)');
     ctx.fillStyle = halo; ctx.fillRect(-32, -32, 64, 64);
     // Trailing tendrils
-    for (const [dx, len, ph] of [[-3, 15, 0], [0, 19, 1.3], [3, 14, 2.4]]) {
+    const tendrils=[[-3,15,0],[0,19,1.3],[3,14,2.4]];
+    if(tier>=2)tendrils.push([-6,11,2.1],[6,11,3.3]);
+    for (const [dx, baseLen, ph] of tendrils) {
+      const len=baseLen+tier*1.5;
       const sway = Math.sin(t * 0.006 + ph) * 3;
       ctx.beginPath(); ctx.moveTo(dx, 5);
       ctx.quadraticCurveTo(dx + sway, 5 + len * 0.55, dx - sway * 0.6, 5 + len);
@@ -2089,7 +2199,12 @@ export function createRenderer(canvas) {
       const wing = ctx.createLinearGradient(4, -8, 22, 2);
       wing.addColorStop(0, '#e9d8ffcc'); wing.addColorStop(1, '#916cae33');
       ctx.fillStyle = wing; ctx.fill(); ctx.strokeStyle = '#cdb1e8aa'; ctx.lineWidth = 0.8; ctx.stroke();
-      line(6, -1, 18, -5, '#faf0ff66', 0.6);
+      line(6,-1,18,-5,'#faf0ff66',.6);
+      if(tier>=1){line(7,-2,15,-8,'#f0d9ffb0',.7);ellipse(16,-7,1.1,1,'#e6caff');}
+      if(tier>=2){
+        ctx.beginPath();ctx.moveTo(5,3);ctx.bezierCurveTo(10,4,18,8,15,13);ctx.bezierCurveTo(11,14,7,9,5,3);ctx.closePath();
+        ctx.fillStyle='#b9a0e275';ctx.fill();ctx.strokeStyle='#e5c9ff9a';ctx.lineWidth=.7;ctx.stroke();
+      }
       ctx.restore();
     }
     // Pearlescent body (same membrane ramp as the egg)
@@ -2100,6 +2215,18 @@ export function createRenderer(canvas) {
     const core = ctx.createRadialGradient(0, 2, 0.5, 0, 2, 6);
     core.addColorStop(0, 'rgba(255,238,255,' + (0.5 + breathe * 0.35) + ')'); core.addColorStop(1, 'rgba(219,171,255,0)');
     ellipse(0, 2, 6, 6, core);
+    // Increasingly distinct living markings and crown filaments.
+    if(tier>=1){
+      for(const side of [-1,1])for(let i=0;i<tier;i++)ellipse(side*(5.2-i*.6),2+i*1.9,1.1,.75,'#e9c8ff');
+      poly([[0,-9],[2.2,-6],[0,-4],[-2.2,-6]],'#f2d5ff','#a487c4',.55);
+    }
+    if(tier>=3){
+      for(const d of [-1,1]){
+        ctx.beginPath();ctx.moveTo(d*3,-7);ctx.quadraticCurveTo(d*8,-12,d*6,-17);
+        ctx.strokeStyle='#d7b8f6';ctx.lineWidth=1.1;ctx.stroke();
+        glow('#d6afff',4,()=>ellipse(d*6,-17,1.6,1.4,'#fae8ff'));
+      }
+    }
     // Eyes: soft teal-white, the station's friendly accent colour
     for (const side of [-1, 1]) glow('#9ff7ff', 6, () => ellipse(side * 3, -2, 1.7, 2.1, '#e8ffff'));
     ellipse(-3.2, -6, 2, 1.3, '#fff9ff88');
@@ -2350,11 +2477,11 @@ export function createRenderer(canvas) {
     }});
     list.push({ d: AST.pod.x + AST.pod.y, fn: () => { const p = project(AST.pod.x, AST.pod.y); drawCapsule(p.x, p.y, true, t, 1); } });
     list.push({ d: eng.x + eng.y + 0.05, fn: () => drawEngineer(eng, t, state) });
-    if (state.flags.hatched) { followLumen(eng, f.dt || 0.016); list.push({ d: lumen.x + lumen.y + 0.04, fn: () => drawLumen(t) }); }
+    if (state.flags.hatched) { followLumen(eng, f.dt || 0.016); list.push({ d: lumen.x + lumen.y + 0.04, fn: () => drawLumen(t,state) }); }
     list.sort((p, q) => p.d - q.d);
     for (const item of list) item.fn();
     if (f.beacon) drawBeacon(targetPos(f.beacon, state), t);
-    drawEffects();
+    drawEffects(state);
     // Low-oxygen warning: a red pulse at the screen edges
     const o2 = state.expedition?.o2 ?? 99;
     if (o2 < 20) {

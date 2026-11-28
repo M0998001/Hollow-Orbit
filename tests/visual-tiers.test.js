@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { machineVisualTier, reactorArtHeight, dockBerthLayout, recyclerArtHeight, fabricatorArtHeight, processingPhase } from '../src/render.js';
+import { machineVisualTier, reactorArtHeight, dockBerthLayout, recyclerArtHeight, fabricatorArtHeight, processingPhase, turretEmitterHeight, courierSensorTier, lumenArtScale } from '../src/render.js';
 import { newState } from '../src/state.js';
 import { maxDrones } from '../src/systems.js';
 
@@ -32,4 +32,16 @@ test('processing animation is normalized to the actual production duration',()=>
   assert.equal(processingPhase(.5,1),.5);
   assert.equal(processingPhase(4,3),1);
   assert.equal(processingPhase(-1,3),0);
+});
+
+test('arc research and local turret upgrades independently change emitter height',()=>{
+  for(let t=0;t<4;t++){
+    assert.ok(turretEmitterHeight(t,true)>turretEmitterHeight(t,false));
+    if(t>0)assert.ok(turretEmitterHeight(t,false)>turretEmitterHeight(t-1,false));
+  }
+});
+test('courier survey sensor milestones and Lumen growth are cosmetic and bounded',()=>{
+  assert.deepEqual([0,4,5,14,15,29,30,50].map(courierSensorTier),[0,0,1,1,2,2,3,3]);
+  for(let i=1;i<4;i++)assert.ok(lumenArtScale(i)>lumenArtScale(i-1));
+  assert.ok(lumenArtScale(3)<1.5);
 });
