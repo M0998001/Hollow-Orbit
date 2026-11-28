@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## Visual pass 0.9.2: Reactor and drone dock progression
+
+The repaired reactor evolves at output levels 3, 6 and 10, with taller containment vessels, extra circulation lines, armoured cooling modules, circulating plasma and a high-tier induction crown. The drone dock installs a rear expansion rail and one additional magnetic socket for each purchased berth, for three to six sockets. Lit sockets show commissioned drones, not physical occupancy; empty sockets indicate unused capacity. Thruster upgrades at levels 3, 6 and 10 add controller modules and animated charge indicators. All artwork uses the existing upgrade levels and capacity helpers, fits the same machine locations and leaves gameplay, timing and saves unchanged.
+
 ## Visual pass 0.7.2: Full-height bulkheads
 
 All station walls are now 58 pixels tall in world-space art units, with 66-pixel pressure doors, reinforced horizontal rails, thicker headers and larger door panels. Foreground walls and door frames smoothly become translucent when their projected silhouettes would obstruct the engineer; other walls remain solid. Faded structures retain base outlines and door status lights. Transparent upper door panels no longer intercept taps behind them, while the lower frame remains selectable. This is a presentation change; room layout, collision, door locks and saves are unchanged.

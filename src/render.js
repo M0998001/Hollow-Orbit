@@ -1,11 +1,19 @@
 // Canvas renderer: isometric station, lighting, effects and hit testing.
 import { COURIER_STAGES, MAP_W, MAP_H, ROOMS, DOORS, MACHINES, CRAFT_TIME, DRONE_WORK, BREACH, EGG_SPOT, EGG_SHIELD } from './data.js';
 import { tileAt, roomAt, doorAt, isDoorOpen, liveDebris, FLOOR, WALL, DOOR, AST, AST_W, AST_H, astTileAt, machineActive } from './map.js';
-import { isRestored, roomLit, roomAccessible, powerCap, targetPos, hopperCap, mitePos, craftTime, level, droneWorkProgress } from './systems.js';
+import { isRestored, roomLit, roomAccessible, powerCap, targetPos, hopperCap, mitePos, craftTime, level, droneWorkProgress, maxDrones } from './systems.js';
 
 export const TW = 64, TH = 32;
 export const WALL_H = 58, DOOR_H = 66;
 const FADED_HULL_ALPHA = .12;
+
+// Cosmetic milestones; levels and capacity always come from the rules.
+export const machineVisualTier = (n) => n>=10?3:n>=6?2:n>=3?1:0;
+export const reactorArtHeight = (tier) => [43,50,57,64][tier];
+export function dockBerthLayout(capacity){
+  // Three front sockets, then individual modules installed along the rear rail.
+  return Array.from({length:capacity},(_,i)=>({x:-16+(i%3)*16,y:i<3?-11+(i%3-1)*1.4:-26+(i%3-1)*1.4,rear:i>=3,index:i}));
+}
 
 export const project = (x, y) => ({ x: (x - y) * TW / 2, y: (x + y) * TH / 2 });
 export function unproject(px, py) {
@@ -818,33 +826,90 @@ export function createRenderer(canvas) {
 
   function drawReactor(state,t){
     const on=isRestored(state,'reactor'),p=project(9,9),pulse=.5+.5*Math.sin(t*.003);
-    if(!artVisible(p,100))return;
+    const lvl=on?level(state,'reactor'):0,tier=machineVisualTier(lvl);
+    if(!artVisible(p,115))return;
     ctx.save();ctx.translate(p.x,p.y);
-    const c=eqBase(51,9,on);
+    const c=eqBase(51,9,on),ink=equipmentInk;
+    const top=-reactorArtHeight(tier)+7,bottom=-9,span=bottom-top;
+    const coreW=10+tier*1.4;
+    const hue=['#65f6de','#78eadf','#8ce4ff','#b8fff4'][tier];
+    const bright=['#c3fff0','#d5fff2','#d9faff','#f2ffff'][tier];
+    // Back-mounted circulation pipes and independent expansion modules.
+    if(tier>=1){
+      for(const side of [-1,1]){
+        eqCable([[side*18,bottom],[side*23,bottom-7],[side*23,top+9],[side*16,top+5]],'#182a37',5.5);
+        eqCable([[side*18,bottom],[side*23,bottom-7],[side*23,top+9],[side*16,top+5]],'#8099a4',3);
+        line(side*23,top+13,side*23,bottom-12,c.accent,1.1);
+      }
+    }
     ellipse(0,-4,24,11,'#1c303c',c.edge,1);
-    eqRect(-15,-35,30,30,6,'#172c38',equipmentInk,1.3);
-    const core=eqMetal(-14,-31,28,24,on?'#a0fff1':'#796367',on?'#29a6ae':'#77444a',on?'#185b70':'#382b39');
-    for(const y of [-31,-9]){
-      ellipse(0,y,18,7,c.top,equipmentInk,1);
-      ellipse(0,y-1,12.5,4.4,on?'#2a777b':'#343f49',c.edge,.8);
-    }
-    eqRect(-10,-29,20,18,4,core,c.edge,1);
+    // Pressure vessel, glass membrane and layered plasma column.
+    eqRect(-coreW-4,top,2*coreW+8,span+4,5,'#162c3a',ink,1.35);
+    const core=eqMetal(-coreW,top+3,2*coreW,span-3,on?bright:'#796367',on?'#2797ab':'#77444a',on?'#143f59':'#382b39');
+    eqRect(-coreW,top+3,2*coreW,span-3,3.5,core,c.edge,1);
+    ctx.save();ctx.beginPath();ctx.roundRect(-coreW+1,top+4,2*coreW-2,span-5,3);ctx.clip();
     if(on){
-      glow('#65f6de',12+pulse*7,()=>ellipse(0,-20,4+pulse,7,'#c3fff0'));
-      for(let i=0;i<3;i++){const y=-28+((t*.021+i*6)%16);line(-8,y,8,y,'#c6fff2aa',1);}
-    }else{
-      eqDamage(-8,-28,15,16);eqCable([[-7,-13],[-3,-8],[5,-10],[10,-5]],'#a7684b',1.2);
+      // Plasma flows toward the cap. Higher tiers have multiple filaments.
+      glow(hue,8+pulse*5+tier*2,()=>ellipse(0,top+span*.55,3.6+tier*.7+pulse*.6,span*.36,bright));
+      for(let i=0;i<=tier;i++){
+        const x=(i-tier/2)*3.6;
+        ctx.beginPath();ctx.moveTo(x, bottom-2);
+        ctx.bezierCurveTo(x+Math.sin(t*.005+i)*4,top+span*.7,x+Math.cos(t*.004+i)*4,top+span*.3,x,top+3);
+        ctx.strokeStyle=i%2?'#a9f4f9':'#e0fff3';ctx.lineWidth=.8;ctx.stroke();
+      }
+      for(let i=0;i<3+tier;i++){
+        const yy=top+4+((t*(.014+tier*.004)+i*span/(3+tier))%(span-6));
+        line(-coreW+2,yy,coreW-2,yy,'#d5fff08c',.75);
+      }
+      line(-coreW+3,top+8,-coreW+3,bottom-4,'#c7fff26e',1.2);
     }
-    for(const x of [-21,21]){
-      eqRect(x-4,-33,8,30,2.4,c.left,c.edge);
-      line(x-1.7,-30,x-1.7,-8,c.edge,.9);
-      eqRect(x-5,-18,10,5,1,c.accent);
+    ctx.restore();
+    if(!on){eqDamage(-8,top+7,15,span-12);eqCable([[-7,-13],[-3,-8],[5,-10],[10,-5]],'#a7684b',1.2);}
+    // Structural collars wrap the core: two stock rings, then progressively
+    // more containment coils. Front half overlays the glass; rear half sits
+    // behind the moving energy highlight.
+    const rings=2+tier;
+    for(let i=0;i<rings;i++){
+      const yy=top+2+i*(span-2)/(rings-1);
+      const r=coreW+4.8;
+      ellipse(0,yy,r,5.7,'#354c59',ink,1.15);
+      ellipse(0,yy-.8,r-2,3.9,on?'#23646f':'#343f49',c.edge,.75);
+      if(i>0&&i<rings-1){
+        ctx.beginPath();ctx.ellipse(0,yy-.8,r-1,4.5,0,0,Math.PI);
+        ctx.strokeStyle='#9fb3bc';ctx.lineWidth=2.4;ctx.stroke();
+        if(on){const theta=t*(.002+tier*.00055)+i*1.7;
+          const ex=Math.cos(theta)*r,ey=yy+Math.sin(theta)*4.5;
+          glow(hue,5,()=>ellipse(ex,ey,1.8,1.2,bright));}
+      }
+    }
+    // Armoured uprights, fitted coolant manifolds and serial markings.
+    for(const side of [-1,1]){
+      const x=side*21,cy=top+3;
+      eqRect(x-3.8,cy,7.6,bottom-cy+6,2.3,eqMetal(x-4,cy,8,bottom-cy+6,c.top,c.left,c.right),ink,1);
+      line(x-1.8,cy+4,x-1.8,-8,c.edge,.9);
+      eqRect(x-4.6,-18,9.2,5,1,c.accent,ink,.65);
+      if(tier>=2){
+        eqRect(x-5.2,cy+9,10.4,12,1.8,'#273c49',c.edge,.7);
+        for(let j=0;j<4;j++)line(x-3,cy+11+j*2.2,x+3,cy+11+j*2.2,'#90abb2',.65);
+        glow(hue,4,()=>eqRect(x-2.8,cy+21,5.6,1.5,.6,hue,null));
+      }
       eqCable([[x,-7],[x,-3],[x*.67,2]],c.accent,2);
     }
-    ellipse(0,-36,15,6,c.top,equipmentInk,1.1);
-    ellipse(0,-37,8,3.3,'#293e49',c.edge,.8);
-    eqRect(-7,-5,14,7,1.4,'#263b47',c.edge);
-    statusLight(0,-1,on,t);ctx.restore();
+    // Tier 3 receives a segmented crown with a contained induction ring.
+    ellipse(0,top-2,coreW+3,5.5,c.top,ink,1.1);
+    ellipse(0,top-3,coreW*.67,3.2,on?'#294755':'#293e49',c.edge,.8);
+    if(tier>=3){
+      ellipse(0,top-5,coreW+5,4.8,null,'#b5d9d9',1.8);
+      for(let i=0;i<4;i++){
+        const ang=i*Math.PI/2+t*.0018;
+        glow(hue,5,()=>ellipse(Math.cos(ang)*(coreW+5),top-5+Math.sin(ang)*4.8,2,1.35,bright));
+      }
+    }
+    eqRect(-10,-6,20,9,1.8,'#203845',c.edge,.8);
+    for(let i=0;i<4;i++)eqRect(-7.5+i*4,-3,2.5,3,.6,on&&i<=tier?hue:'#3c505d',null);
+    if(!on)statusLight(0,-1,false,t);
+    if(on&&lvl>0){ctx.fillStyle='#d3e8e9';ctx.font='bold 6px monospace';ctx.textAlign='center';ctx.fillText('R'+String(lvl).padStart(2,'0'),0,9);}
+    ctx.restore();
   }
   function statusLight(x,y,on,t){
     const c=on?'#76ebc8':'#e97c73';
@@ -1320,19 +1385,58 @@ export function createRenderer(canvas) {
 
   function drawDock(state,m,t){
     const on=isRestored(state,m.id),p=project(m.x,m.y);
-    if(!artVisible(p,90))return;
-    ctx.save();ctx.translate(p.x,p.y);const c=eqBase(53,8,on);
-    // Three magnetic cradles with guide rails and charge contacts.
-    for(let i=0;i<3;i++){
-      const x=-15+i*15,y=-13+(i-1)*-2,filled=i<state.droneCount;
-      ellipse(x,y,7.3,4.5,'#132630',c.edge,1);
-      ellipse(x,y,4.6,2.5,filled?'#285b5b':'#293c49',on&&filled?'#8df1d4':c.right,1);
-      line(x-5,y-1,x-7,y-5,c.top,2);line(x+5,y-1,x+7,y-5,c.top,2);
-      for(const u of [-2,2])ellipse(x+u,y+1,1,1,filled&&on?'#b1f9df':'#b28a58');
+    if(!artVisible(p,105))return;
+    const capacity=on?maxDrones(state):3,thrusters=on?level(state,'drones'):0,tier=machineVisualTier(thrusters);
+    const berths=dockBerthLayout(capacity);
+    ctx.save();ctx.translate(p.x,p.y);const c=eqBase(53,8,on),ink=equipmentInk;
+    // Rear expansion rail and bolted risers are installed only when purchased.
+    if(capacity>3){
+      eqRect(-25,-33,50,19,3,'#314853',ink,1);
+      line(-24,-33,24,-33,c.edge,1.5);
+      for(const x of [-24,24]){eqRect(x-2,-32,4,28,1.4,c.left,ink);line(x,-29,x,-8,c.edge,.75);}
+      eqCable([[-22,-30],[-22,-18],[22,-18],[22,-30]],c.accent,1.8);
+      for(let i=0;i<3;i++){
+        const x=-16+i*16;
+        if(i>=capacity-3){eqRect(x-6,-30,12,9,1.3,'#243746','#526977',.6);line(x-4,-26,x+4,-26,'#6d818a',.8);}
+      }
     }
-    eqRect(-20,-27,11,13,2,c.left,c.edge);eqScreen(-18,-25,7,8,on,t);
-    eqCable([[-12,-15],[-8,-7],[12,-6]],c.accent,1.6);
-    statusLight(20,-7,on,t);if(!on)eqDamage(9,-10,12,8);ctx.restore();
+    // Visible sockets: each represents a real capacity slot, not a drone
+    // physically present. Lit indicates commissioned, not current charging.
+    for(const berth of [...berths].sort((a,b)=>a.y-b.y)){
+      const {x,y,index}=berth,filled=on&&index<state.droneCount;
+      ellipse(x,y+1,7.6,4.7,'#192b38',ink,1);
+      ellipse(x,y,7.1,4.0,eqMetal(x-7,y-4,14,8,c.top,c.left,c.right),c.edge,.8);
+      ellipse(x,y-.4,4.5,2.6,filled?'#285b60':'#182c39',filled?'#7ee4d4':'#748a95',.8);
+      line(x-5.5,y-1,x-7,y-5,c.top,2);line(x+5.5,y-1,x+7,y-5,c.top,2);
+      for(const u of [-2,2])ellipse(x+u,y+1,1,1,filled?'#b1f9df':on?'#d6a064':'#665d56');
+      const lamp=filled?'#85f4d8':on?'#d6a064':'#b26f68';
+      if(filled)glow(lamp,4,()=>ellipse(x,y+4.4,1.6,1.1,lamp));
+      else ellipse(x,y+4.4,1.6,1.1,lamp);
+      if(tier>=1){line(x-5,y-5,x-3,y-7,c.edge,1.1);line(x+5,y-5,x+3,y-7,c.edge,1.1);}
+    }
+    // Controller rises above the cradles rather than hiding them.
+    const consoleY=capacity>3?-48:-33;
+    eqRect(-23,consoleY,17,13,2,c.left,c.edge);eqScreen(-21,consoleY+2,13,8,on,t);
+    eqCable([[-15,consoleY+13],[-15,consoleY+18],[-24,-8]],c.accent,1.6);
+    if(tier>=1){
+      for(const x of [10,20]){eqRect(x-3,consoleY+3,6,12,1.5,c.top,ink);eqRect(x-1.5,consoleY+5,3,7,1,on?'#78d9c9':'#4a606a',null);}
+    }
+    if(tier>=2){
+      eqRect(-5,consoleY+1,11,14,1.5,'#304957',c.edge);
+      for(let i=0;i<3;i++)line(-3,consoleY+4+i*3,4,consoleY+4+i*3,'#7cb9bd',.8);
+    }
+    if(tier>=3){
+      const k=(t*.0016)%1;
+      line(-4,consoleY-1,23,consoleY-1,'#263e4b',3);
+      glow('#a6f9f0',6,()=>ellipse(-3+25*k,consoleY-1,2,1.4,'#cafff5'));
+    }
+    statusLight(23,-5,on,t);
+    if(!on)eqDamage(9,-10,12,8);
+    else{
+      ctx.font='bold 7px monospace';ctx.textAlign='center';ctx.fillStyle='#bde9e4';
+      ctx.fillText('D '+state.droneCount+'/'+capacity,0,12);
+    }
+    ctx.restore();
   }
 
   /** Hovering salvage unit: visuals follow the existing work and cargo state. */
@@ -1590,7 +1694,7 @@ export function createRenderer(canvas) {
       test(AST.pod, { type: 'pod', id: 'pod' }, 56, 30);
     } else {
     for (const d of liveDebris(state)) test(d, { type: 'debris', id: d.id }, d.big ? 40 : 30);
-    for (const m of MACHINES) if (machineActive(state, m)) test(m, { type: 'machine', id: m.id }, m.kind === 'comms' ? 64 : m.kind === 'pad' ? 44 : 52);
+    for (const m of MACHINES) if (machineActive(state, m)) test(m, { type: 'machine', id: m.id }, m.kind === 'reactor' ? reactorArtHeight(machineVisualTier(isRestored(state,'reactor')?level(state,'reactor'):0))+3 : m.kind === 'comms' ? 64 : m.kind === 'pad' ? 44 : 52);
     if (state.flags.egg) test(EGG_SPOT, { type: 'nest', id: 'nest' }, 50);
     for (const d of DOORS) if (!isDoorOpen(state,d)) {
       const alpha=hullAlpha.get(hullKey(d.x,d.y))??1;
