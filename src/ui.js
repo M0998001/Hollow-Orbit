@@ -45,7 +45,7 @@ export function createUI(handlers) {
     upgBox.hidden = !list || !list.length;
     upgBox.replaceChildren(...(list || []).map(u => {
       const b = document.createElement('button');
-      b.type = 'button'; b.className = 'upg'; b.dataset.up = u.id; b.disabled = busy || !u.enabled;
+      b.type = 'button'; b.className = u.recommended ? 'upg rec' : 'upg'; b.dataset.up = u.id; b.disabled = busy || !u.enabled;
       const t = document.createElement('b'); t.textContent = u.label;
       const m = document.createElement('small'); m.textContent = u.meta;
       b.append(t, m);

@@ -1,7 +1,7 @@
 // Canvas renderer: isometric station, lighting, effects and hit testing.
 import { COURIER_STAGES, MAP_W, MAP_H, ROOMS, DOORS, MACHINES, CRAFT_TIME, DRONE_WORK, BREACH, EGG_SPOT, EGG_SHIELD } from './data.js';
 import { tileAt, roomAt, doorAt, isDoorOpen, liveDebris, FLOOR, WALL, DOOR, AST, AST_W, AST_H, astTileAt, machineActive } from './map.js';
-import { isRestored, roomLit, roomAccessible, powerCap, targetPos, hopperCap, mitePos, craftTime, level } from './systems.js';
+import { isRestored, roomLit, roomAccessible, powerCap, targetPos, hopperCap, mitePos, craftTime, level, droneWorkProgress } from './systems.js';
 
 export const TW = 64, TH = 32;
 export const WALL_H = 58, DOOR_H = 66;
@@ -1347,7 +1347,7 @@ export function createRenderer(canvas) {
     const p=project(d.x,d.y),working=d.work>0,carry=d.carry>0;
     let v=droneVisuals.get(d);
     if(!v){v={grip:0,extension:0,hover:31,lastCarry:false,lift:1,origin:null};droneVisuals.set(d,v);}
-    const k=working?Math.max(0,Math.min(1,d.work/DRONE_WORK)):0;
+    const k=working?droneWorkProgress(state,d):0;
     const target=working&&d.job?targetPos(d.job,state):null;
     if(target)v.origin=project(target.x,target.y);
     if(carry&&!v.lastCarry)v.lift=v.origin?0:1;
