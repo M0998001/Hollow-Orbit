@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { newState } from '../src/state.js';
 import { describe, maxOxygen, nextCost, trackById } from '../src/systems.js';
 import { resourceReadout, upgradeReadout, stationOverview } from '../src/ui.js';
-import { COURIER_STAGES } from '../src/data.js';
+import { COURIER_STAGES, ROOMS } from '../src/data.js';
 
 test('flight console shows real power usage and expedition oxygen',()=>{
   const s=newState();assert.equal(resourceReadout(s).power,'0/0');assert.equal(resourceReadout(s).off,true);
@@ -24,7 +24,7 @@ test('upgrade cards use the same eligibility and cost as the rules',()=>{
 });
 test('station telemetry differentiates power, access, repairs and away location',()=>{
   const s=newState();let o=stationOverview(s);
-  assert.equal(o.rooms.length,8);assert.equal(o.rooms.filter(r=>r.here).length,1);assert.equal(o.rooms.filter(r=>r.powered).length,0);
+  assert.equal(o.rooms.length,ROOMS.length);assert.equal(o.rooms.filter(r=>r.here).length,1);assert.equal(o.rooms.filter(r=>r.powered).length,0);
   assert.equal(o.rooms.find(r=>r.id==='solar').accessible,false);
   s.machines.reactor=true;s.doors.solar=true;s.courierStage=COURIER_STAGES.length;s.upgrades.reactor=3;
   o=stationOverview(s);assert.equal(o.rank,3);assert.equal(o.repaired,2);assert.equal(o.rooms.find(r=>r.id==='solar').powered,true);

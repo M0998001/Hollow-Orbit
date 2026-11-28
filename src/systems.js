@@ -6,12 +6,12 @@ import {
   OFFLINE_CAP_SECONDS, WORK_TIME, MAP_W, MAP_H,
   MAX_DRONES, DRONE_COST, DRONE_SPEED, DRONE_WORK, DRONE_HOPPER_MIN, DRIFT_INTERVAL, DRIFT_MAX,
   UPGRADE_TRACKS, BASE_OXYGEN, LOW_OXYGEN,
-  BREACH, EGG_SPOT, EGG_SHIELD, FIRST_SWARM_DELAY, SWARM_INTERVAL, MITE_SPEED, MITE_SPAWN_GAP,
+  BREACHES, ENEMIES, swarmRoster, SPECIES, EGG_FIND_CHANCE, VENT_ERUPT, VENT_O2_COST, RAD_DRAIN, EGG_SPOT, EGG_SHIELD, FIRST_SWARM_DELAY, SWARM_INTERVAL, MITE_SPEED, MITE_SPAWN_GAP,
   TURRET_RANGE, TURRET_STATS, TURRET_UPGRADE_COST, swarmSize, miteHp,
   HATCH_FEEDS, FEED_COST, LUMEN_RANGE, LUMEN_COOLDOWN, LUMEN_DAMAGE, LUMEN_CRYSTAL_BONUS, COURIER_STAGES,
 } from './data.js';
 import { level, crystalBonus, nodeYield } from './economy.js';
-import { isDoorOpen, liveDebris, findDebris, passable, roomAt, AST, machineActive, mitePath } from './map.js';
+import { isDoorOpen, liveDebris, findDebris, passable, roomAt, AST, machineActive, mitePath, generateAsteroid, rng, hazardAt } from './map.js';
 
 export const machineById = id => MACHINES.find(m => m.id === id);
 export const debrisById = (id, s) => findDebris(s, id);
@@ -85,15 +85,23 @@ export const recycleInterval = s => RECYCLE_INTERVAL / (1 + 0.25 * level(s, 'rec
 export const junkBonus = s => Math.floor(stationRank(s) / 8);
 export const recycleYield = s => 1 + Math.floor(level(s, 'recycler') / 3);
 export const craftTime = s => CRAFT_TIME / (1 + 0.25 * level(s, 'fab'));
-export const droneSpeed = s => DRONE_SPEED * (1 + 0.2 * level(s, 'drones'));
+export const droneSpeed = s => DRONE_SPEED * (1 + 0.2 * level(s, 'drones')) * (s.companion === 'tide' ? 1.25 : 1);
 export const droneWork = s => DRONE_WORK / (1 + 0.2 * level(s, 'drones'));
 /** 0..1 progress of a drone's current salvage/collect job; the renderer's gripper animation uses this. */
 export const droneWorkProgress = (s, d) => Math.max(0, Math.min(1, d.work / droneWork(s)));
 export const maxDrones = s => MAX_DRONES + level(s, 'berths');
-export const maxOxygen = s => BASE_OXYGEN + 20 * level(s, 'oxygen');
-export const turretMultiplier = s => 1 + 0.5 * level(s, 'arc');
+export const maxOxygen = s => BASE_OXYGEN + 20 * level(s, 'oxygen') + (s.companion === 'shade' ? 20 : 0);
+export const turretMultiplier = s => (1 + 0.5 * level(s, 'arc')) * (s.companion === 'cinder' ? 1.3 + 0.05 * level(s, 'lumen') : 1);
 export const lumenRange = s => LUMEN_RANGE + 0.25 * level(s, 'lumen');
 export const lumenDamage = s => LUMEN_DAMAGE + 0.5 * level(s, 'lumen');
+export const salvageBonus = s => (s.companion === 'cinder' ? 1 : 0);
+export const shadeRadius = s => (s.companion === 'shade' ? 2.4 + 0.2 * level(s, 'lumen') : 0);
+export const shadeSlow = s => Math.max(0.35, 0.6 - 0.03 * level(s, 'lumen'));
+export const speciesById = id => SPECIES.find(x => x.id === id);
+export const gardenCap = s => 5 + 2 * level(s, 'garden');
+export const gardenInterval = s => 45 / (1 + 0.25 * level(s, 'garden'));
+export const driftInterval = s => DRIFT_INTERVAL / ((isRestored(s, 'magnet') ? 2 : 1) * (1 + 0.2 * level(s, 'magnet')));
+export const driftMax = s => DRIFT_MAX + (isRestored(s, 'magnet') ? 4 : 0) + level(s, 'magnet');
 const workScale = s => 1 / (1 + 0.15 * level(s, 'cutter'));
 const astNode = id => AST.nodes.find(n => n.id === id);
 
@@ -139,7 +147,8 @@ export function isInteractive(s, target) {
   if (target.type === 'machine') { const m = machineById(target.id); return Boolean(m) && machineActive(s, m) && s.scene === 'station'; }
   if (target.type === 'door') { const d = doorById(target.id); return Boolean(d) && !isDoorOpen(s, d); }
   if (target.type === 'node') return s.scene === 'asteroid' && Boolean(astNode(target.id)) && !s.expedition.mined.includes(target.id);
-  if (target.type === 'egg' || target.type === 'pod') return s.scene === 'asteroid';
+  if (target.type === 'egg') return s.scene === 'asteroid' && Boolean(AST.egg) && !s.expedition?.eggTaken;
+  if (target.type === 'pod') return s.scene === 'asteroid';
   if (target.type === 'nest') return s.scene === 'station' && Boolean(s.flags.egg);
   return false;
 }
@@ -151,9 +160,9 @@ function baseWorkTime(s, target) {
   if (target.upgrade) { const t = trackById(target.upgrade); return t && !trackBlocked(s, t) && canAfford(s, nextCost(s, t)) ? 0.9 : WORK_TIME.info; }
   if (target.type === 'debris') return debrisById(target.id, s)?.big ? WORK_TIME.big : WORK_TIME.debris;
   if (target.type === 'node') return 0.9;
-  if (target.type === 'egg') return s.flags.egg ? WORK_TIME.info : 1.4;
+  if (target.type === 'egg') return isInteractive(s, target) ? 1.4 : WORK_TIME.info;
   if (target.type === 'pod') return 0.6;
-  if (target.type === 'nest') return !s.flags.hatched && canAfford(s, FEED_COST) ? 1.0 : WORK_TIME.info;
+  if (target.type === 'nest') { const a = nestAction(s, target); return a && a.enabled ? 1.0 : WORK_TIME.info; }
   if (target.type === 'door') return doorById(target.id)?.lock.type === 'repair' && canAfford(s, doorById(target.id).lock.cost) ? WORK_TIME.door : WORK_TIME.info;
   const m = machineById(target.id);
   if (!m) return 0;
@@ -167,6 +176,7 @@ function baseWorkTime(s, target) {
     return checkRestore(s, m).ok ? WORK_TIME.restore : WORK_TIME.info;
   }
   if (m.kind === 'recycler') return s.hopper > 0 ? WORK_TIME.collect : WORK_TIME.info;
+  if (m.kind === 'garden') return s.garden > 0 ? WORK_TIME.collect : WORK_TIME.info;
   if (m.kind === 'fabricator') return canAfford(s, CRAFT_COST) && s.craft.queue < CRAFT_QUEUE_MAX ? WORK_TIME.craft : WORK_TIME.info;
   if (m.kind === 'dock') return canAfford(s, DRONE_COST) && s.droneCount < maxDrones(s) ? WORK_TIME.restore : WORK_TIME.info;
   if (m.kind === 'shuttle') return 0.6;
@@ -193,9 +203,9 @@ export function interact(s, target) {
     const d = liveDebris(s).find(x => x.id === target.id);
     if (!d) return { ok: false, message: 'Already cleared.', events };
     removeDebris(s, d.id);
-    s.scrap += d.scrap;
-    events.push({ type: 'gain', res: 'scrap', amount: d.scrap, at });
-    return { ok: true, message: `Salvaged ${d.scrap} scrap.`, events };
+    s.scrap += d.scrap + salvageBonus(s);
+    events.push({ type: 'gain', res: 'scrap', amount: d.scrap + salvageBonus(s), at });
+    return { ok: true, message: `Salvaged ${d.scrap + salvageBonus(s)} scrap.${salvageBonus(s) ? ' Cinder sniffs out a little extra.' : ''}`, events };
   }
 
   if (target.type === 'node') {
@@ -209,26 +219,46 @@ export function interact(s, target) {
     return { ok: true, message: `Mined ${amount} crystals.${lumen} They're in your pack until you get back to the pod.`, events };
   }
   if (target.type === 'egg') {
-    if (s.flags.egg) return { ok: true, message: 'The pedestal is empty and still faintly warm.', events };
-    s.flags.egg = true;
-    events.push({ type: 'egg', at });
-    return { ok: true, message: 'You lift the egg from its pedestal. It is warm, and it pulses in time with the signal. Get it back to the pod!', events };
+    if (!isInteractive(s, target)) return { ok: true, message: 'The pedestal is empty and still faintly warm.', events };
+    const sp = speciesById(AST.eggSpecies);
+    s.expedition.eggTaken = true;
+    s.eggs[sp.id] = s.eggs[sp.id] || 0;
+    if (sp.id === 'lumen') s.flags.egg = true;
+    events.push({ type: 'egg', at, species: sp.id });
+    return { ok: true, message: sp.id === 'lumen' && !s.flags.hatched
+      ? 'You lift the egg from its pedestal. It is warm, and it pulses in time with the signal. Get it back to the pod!'
+      : `A ${sp.name} egg! Its shell shimmers ${sp.id === 'tide' ? 'sea-green' : sp.id === 'cinder' ? 'ember-orange' : 'deep indigo'}. It will wait in the nest until you hatch it.`, events };
   }
   if (target.type === 'pod') return returnToStation(s, false, events);
   if (target.type === 'nest') {
-    if (s.flags.hatched) return { ok: true, message: 'Lumen\'s old cradle. Shell fragments still glow faintly.', events };
-    if (!canAfford(s, FEED_COST)) { events.push({ type: 'error', at }); return { ok: false, message: `The egg needs ${missingText(s, FEED_COST)} more. Crystals come from KX-7 and from repelled swarms.`, events }; }
-    pay(s, FEED_COST);
-    s.eggWarmth = Math.min(HATCH_FEEDS, s.eggWarmth + 1);
-    events.push({ type: 'feed', at, warmth: s.eggWarmth });
-    if (s.eggWarmth < HATCH_FEEDS) {
-      const lines = ['The crystals dissolve into the shell. Something inside stirs.', 'A crack runs up the shell. You hear a soft, high trill.'];
-      return { ok: true, message: lines[s.eggWarmth - 1] || 'The egg drinks in the light.', events };
+    const a = nestAction(s, target);
+    if (!a) return { ok: true, message: 'The nest is quiet. Eggs found on expeditions will rest here.', events };
+    if (!a.enabled) { events.push({ type: 'error', at }); return { ok: false, message: a.meta, events }; }
+    const sp = speciesById(a.species);
+    if (a.kind === 'bond') {
+      s.companion = sp.id;
+      events.push({ type: 'bond', at, species: sp.id });
+      return { ok: true, message: `${sp.name} drifts up beside you. ${sp.ability}`, events };
     }
+    pay(s, FEED_COST);
+    s.eggs[sp.id] = Math.min(HATCH_FEEDS, (s.eggs[sp.id] || 0) + 1);
+    events.push({ type: 'feed', at, warmth: s.eggs[sp.id], species: sp.id });
+    if (s.eggs[sp.id] < HATCH_FEEDS) {
+      const lines = ['The crystals dissolve into the shell. Something inside stirs.', 'A crack runs up the shell. You hear a soft, high trill.'];
+      return { ok: true, message: lines[s.eggs[sp.id] - 1] || 'The egg drinks in the light.', events };
+    }
+    delete s.eggs[sp.id];
+    s.hatched[sp.id] = true;
+    const previous = s.companion;
+    s.companion = sp.id;
     s.flags.hatched = true;
-    events.push({ type: 'hatch', at });
-    return { ok: true, message: 'The shell splits open. A small, glowing creature unfurls and drifts up to your visor. You call it Lumen.', events };
+    events.push({ type: 'hatch', at, species: sp.id });
+    const swap = previous ? ` ${speciesById(previous).name} settles into the nest to rest. You can bond with it again any time.` : '';
+    return { ok: true, message: sp.id === 'lumen'
+      ? `The shell splits open. A small, glowing creature unfurls and drifts up to your visor. You call it Lumen.${swap}`
+      : `The shell splits open and ${sp.name} unfurls, blinking at you.${swap}`, events };
   }
+
 
   if (target.type === 'door') {
     const door = doorById(target.id);
@@ -246,6 +276,7 @@ export function interact(s, target) {
     }
     events.push({ type: 'error', at });
     if (lock.type === 'power') return { ok: false, message: 'Sealed. This door needs station power.', events };
+    if (lock.type === 'rank') return { ok: false, message: `Sealed bulkhead. It opens at station rank ${lock.rank} (you're rank ${stationRank(s)}).`, events };
     if (lock.type === 'flag') return { ok: false, message: 'Pressure lock engaged. It needs more power than the reactor alone provides.', events };
     if (lock.type === 'future') return { ok: false, message: `Drone Bay sealed. Coming in ${lock.label}.`, events };
     return { ok: false, message: 'Locked.', events };
@@ -296,6 +327,12 @@ export function interact(s, target) {
     return { ok: true, message: messages[m.id] || `${m.name} restored.`, events };
   }
 
+  if (m.kind === 'garden') {
+    if (s.garden <= 0) return { ok: false, message: 'Nothing to harvest yet. The crystals are still growing.', events };
+    const amount = s.garden; s.garden = 0; s.crystals += amount;
+    events.push({ type: 'gain', res: 'crystals', amount, at });
+    return { ok: true, message: `Harvested ${amount} crystal${amount === 1 ? '' : 's'} from the garden.`, events };
+  }
   if (m.kind === 'recycler') {
     if (s.hopper <= 0) return { ok: false, message: 'The hopper is empty. Give it a few seconds.', events };
     const amount = s.hopper;
@@ -315,7 +352,16 @@ export function interact(s, target) {
     if (s.scene !== 'station') return { ok: false, message: '', events };
     s.stationPlayer = { ...s.player };
     s.scene = 'asteroid';
-    s.expedition = { o2: maxOxygen(s), maxO2: maxOxygen(s), mined: [], haul: 0 };
+    s.expedition = { o2: maxOxygen(s), maxO2: maxOxygen(s), mined: [], haul: 0, eggTaken: false };
+    // Each launch charts a fresh rock. The first always carries the signal's egg.
+    s.expeditionCount = (s.expeditionCount || 0) + 1;
+    const seed = (s.seedBase + s.expeditionCount * 7919) >>> 0;
+    const undiscovered = SPECIES.filter(sp => !(sp.id in s.eggs) && !s.hatched[sp.id]);
+    let egg = null;
+    if (!s.flags.egg) egg = 'lumen';
+    else if (undiscovered.length && rng(seed ^ 0xE66)() < EGG_FIND_CHANCE) egg = undiscovered.find(sp => sp.id !== 'lumen')?.id || null;
+    generateAsteroid(seed, { sector: level(s, 'sector'), egg });
+    s.expedition.seed = seed; s.expedition.egg = egg; s.expedition.time = 0; s.expedition.vented = {};
     s.player = { ...AST.spawn };
     events.push({ type: 'scene', scene: 'asteroid' });
     return { ok: true, message: `Touchdown. You have ${Math.round(maxOxygen(s))} seconds of oxygen.`, events };
@@ -345,8 +391,21 @@ export function tick(s, dt, { offline = false } = {}) {
   drift(s, dt, events);
   if (!offline) { updateDrones(s, dt, events); updateSwarm(s, dt, events); }
   if (s.scene === 'asteroid' && s.expedition && !offline) {
-    s.expedition.o2 -= dt;
+    const ex = s.expedition;
+    ex.o2 -= dt;
+    ex.time = (ex.time || 0) + dt;
+    const hz = hazardAt(s.player.x, s.player.y);
+    if (hz && hz.type === 'rad') ex.o2 -= RAD_DRAIN * dt;
+    if (hz && hz.type === 'vent' && ventActive(hz, ex.time)) {
+      const cycle = Math.floor((ex.time + hz.phase) / hz.period), k = `${hz.x},${hz.y}`;
+      if (ex.vented[k] !== cycle) { ex.vented[k] = cycle; ex.o2 -= VENT_O2_COST; events.push({ type: 'ventHit', at: { x: hz.x, y: hz.y } }); }
+    }
     if (s.expedition.o2 <= 0) returnToStation(s, true, events);
+  }
+  if (isRestored(s, 'garden') && s.garden < gardenCap(s)) {
+    s.gardenTimer += dt;
+    while (s.gardenTimer >= gardenInterval(s) && s.garden < gardenCap(s)) { s.gardenTimer -= gardenInterval(s); s.garden += 1; }
+    if (s.garden >= gardenCap(s)) s.gardenTimer = 0;
   }
   const cap = hopperCap(s), interval = recycleInterval(s);
   if (isRestored(s, 'recycler') && s.hopper < cap) {
@@ -385,7 +444,7 @@ export function applyOffline(s, now = Date.now()) {
 export function syncDoors(s) {
   const events = [];
   if (s.droneCount >= 2) s.flags.fleet = true;
-  if (!s.flags.mites && s.flags.egg && Object.keys(s.upgrades || {}).length && s.scene === 'station') {
+  if (!s.flags.mites && s.flags.egg && stationRank(s) > 0 && s.scene === 'station') {
     s.flags.mites = true;
     s.swarmTimer = FIRST_SWARM_DELAY;
     events.push({ type: 'toast', message: 'Something is skittering in the vents... Mites followed the shuttle home! Turret pads are coming online.', error: true });
@@ -393,8 +452,11 @@ export function syncDoors(s) {
   for (const door of DOORS) {
     if (isDoorOpen(s, door)) continue;
     const { lock } = door;
-    const open = (lock.type === 'power' && powerCap(s) > 0) || (lock.type === 'flag' && s.flags[lock.flag]);
-    if (open) { s.doors[door.id] = true; events.push({ type: 'door', id: door.id, at: { x: door.x, y: door.y } }); }
+    const open = (lock.type === 'power' && powerCap(s) > 0) || (lock.type === 'flag' && s.flags[lock.flag]) || (lock.type === 'rank' && stationRank(s) >= lock.rank);
+    if (open) {
+      s.doors[door.id] = true; events.push({ type: 'door', id: door.id, at: { x: door.x, y: door.y } });
+      if (lock.type === 'rank' && door.id !== 'armoryVault') events.push({ type: 'toast', message: `Station rank ${lock.rank}: the ${roomById(door.rooms[1]).name} is unsealed!` });
+    }
   }
   return events;
 }
@@ -422,8 +484,8 @@ const DONE = {
   dock: s => isRestored(s, 'dock'),
   fleet: s => s.droneCount >= 2,
   shuttle: s => isRestored(s, 'shuttle'),
-  // Done once the egg is home. Later expeditions (Lumen hatched or a trip together) must not reopen this step.
-  expedition: s => Boolean(s.flags.egg) && (s.scene === 'station' || Boolean(s.flags.hatched) || Boolean(s.flags.lumenTrip)),
+  // Done once the egg is home. Later expeditions (any companion or a trip together) must not reopen this step.
+  expedition: s => Boolean(s.flags.egg) && (s.scene === 'station' || Boolean(s.companion) || Boolean(s.flags.hatched) || Boolean(s.flags.lumenTrip)),
   research: s => stationRank(s) > 0,
   defense: s => turretsBuilt(s) >= 2,
   swarms: s => s.swarmsCleared >= 3,
@@ -459,7 +521,7 @@ export function objectiveProgress(s) {
     case 'expedition': return s.scene === 'asteroid' ? `O₂ ${Math.ceil(s.expedition.o2)}s · ${s.flags.egg ? 'return to the pod' : 'find the signal'}` : 'Launch from the Survey Shuttle';
     case 'defense': return `${Math.min(2, turretsBuilt(s))}/2 turrets · ${need({ parts: 2, scrap: 4 })}`;
     case 'swarms': return `${s.swarmsCleared}/3 swarms · ${swarmStatus(s)}`;
-    case 'hatch': return `Warmth ${s.eggWarmth}/${HATCH_FEEDS} · ${need(FEED_COST)}`;
+    case 'hatch': return `Warmth ${s.eggs.lumen || 0}/${HATCH_FEEDS} · ${need(FEED_COST)}`;
     case 'bond': return 'Launch from the Survey Shuttle with Lumen';
     case 'courier': { const st = COURIER_STAGES[s.courierStage]; return st ? `${s.courierStage}/${COURIER_STAGES.length} · ${st.name}: ${need(st.cost)}` : 'Ready'; }
     case 'goals': {
@@ -499,7 +561,7 @@ export function objectiveTarget(s, from = s.player) {
     const ex = s.expedition;
     const pod = { type: 'pod', id: 'pod' };
     if (!ex || ex.o2 < LOW_OXYGEN / 2) return pod;
-    if (!s.flags.egg) return { type: 'egg', id: 'egg' };
+    if (AST.egg && !ex.eggTaken) return { type: 'egg', id: 'egg' };
     // Keep mining while there's oxygen to reach the next outcrop, work it, and still walk back to the pod.
     const walk = (a, b) => (Math.abs(a.x - b.x) + Math.abs(a.y - b.y)) * 1.35 / 3.2;
     let best = null, bestD = Infinity;
@@ -532,7 +594,7 @@ export function objectiveTarget(s, from = s.player) {
     case 'expedition': return machine('shuttle');
     case 'defense':
     case 'swarms': {
-      const pads = MACHINES.filter(m => m.kind === 'pad' && machineActive(s, m));
+      const pads = MACHINES.filter(m => m.kind === 'pad' && machineActive(s, m) && roomAccessible(s, m.room));
       const empty = pads.find(p => !isRestored(s, p.id));
       if (empty) return canAfford(s, empty.cost) ? machine(empty.id) : (getParts(2, 4) || scrapSource(s, from));
       const weak = pads.find(p => (s.turretLevels[p.id] || 1) < 2);
@@ -572,14 +634,22 @@ function describeBase(s, target) {
     return { kind: 'MINERAL', title: 'Crystal outcrop', desc: mined ? 'Mined out.' : 'Violet crystals humming at the same frequency as the signal. The Research Bench can use them.', meta: mined ? 'MINED' : `YIELD · +${nodeYield(s, astNode(target.id))} CRYSTALS`, action: mined ? null : 'Mine crystals', enabled: !mined };
   }
   if (target.type === 'egg') {
-    return s.flags.egg
-      ? { kind: 'SIGNAL', title: 'Empty pedestal', desc: 'This is where the egg rested. The signal has gone quiet.', meta: 'RECOVERED', action: null }
-      : { kind: 'SIGNAL', title: 'Signal source', desc: 'A smooth, warm egg on a carved stone pedestal. It pulses in time with the signal.', meta: 'ORIGIN · UNKNOWN', action: 'Recover the egg', enabled: true };
+    const sp = speciesById(AST.eggSpecies) || SPECIES[0];
+    return !isInteractive(s, target)
+      ? { kind: 'SIGNAL', title: 'Empty pedestal', desc: 'This is where the egg rested.', meta: 'RECOVERED', action: null }
+      : { kind: 'SPECIMEN', title: sp.id === 'lumen' && !s.flags.egg ? 'Signal source' : `${sp.name} egg`, desc: sp.id === 'lumen' && !s.flags.egg ? 'A smooth, warm egg on a carved stone pedestal. It pulses in time with the signal.' : `A warm alien egg. Hatched, it could become a companion: ${sp.ability}`, meta: 'ORIGIN · UNKNOWN', action: 'Recover the egg', enabled: true };
   }
   if (target.type === 'nest') {
-    if (s.flags.hatched) return { kind: 'COMPANION', title: 'Empty cradle', desc: 'Lumen\'s cradle. Shell fragments still glow faintly. Lumen follows you everywhere now.', meta: 'HATCHED', action: null };
-    return { kind: 'SIGNAL', title: 'Alien egg', desc: ['Warm to the touch, and pulsing slowly. It seems hungry for crystal light.', 'Fine cracks glow across the shell. Something is moving inside.', 'The shell is splitting. One more feeding should do it.'][s.eggWarmth] || '', meta: `WARMTH · ${s.eggWarmth}/${HATCH_FEEDS} · FEED ${costText(FEED_COST).toUpperCase()}`, action: `Feed ${costText(FEED_COST)}`, enabled: canAfford(s, FEED_COST) };
+    const comp = speciesById(s.companion);
+    const eggs = Object.keys(s.eggs).length;
+    return {
+      kind: 'NEST', title: eggs ? 'Alien nest' : 'Companion nest',
+      desc: `${comp ? `Active companion: ${comp.name}. ${comp.ability}` : 'Feed an egg crystals to hatch it.'} Only one companion can be with you at a time.`,
+      meta: `EGGS · ${eggs} · HATCHED · ${Object.keys(s.hatched).length}/${SPECIES.length}`,
+      action: null, upgrades: nestOptions(s),
+    };
   }
+
   if (target.type === 'pod') {
     const ex = s.expedition;
     return { kind: 'SHUTTLE', title: 'Landing pod', desc: 'Your ride home. Crystals in your pack only count once you are back aboard.', meta: ex ? `PACK · ${ex.haul} CRYSTALS · O₂ ${Math.ceil(ex.o2)}s` : '', action: 'Return to station', enabled: true };
@@ -603,6 +673,7 @@ function describeBase(s, target) {
     if (l.type === 'repair') return { ...base, title: 'Jammed bulkhead', desc: 'The emergency bulkhead to the Solar Gallery is buckled. It needs a fabricated part to fix.', meta: `REPAIR · ${costText(l.cost).toUpperCase()}`, action: 'Repair bulkhead', enabled: canAfford(s, l.cost) };
     if (l.type === 'power') return { ...base, desc: 'Sealed by the emergency lockdown. It will cycle open once the station has power.', meta: 'REQUIRES · STATION POWER', action: null };
     if (l.type === 'flag') return { ...base, desc: 'A pressure lock holds this door shut. It releases when the solar array comes online.', meta: 'REQUIRES · SOLAR ARRAY', action: null };
+    if (l.type === 'rank') return { ...base, desc: `A sealed bulkhead from the station's expansion wing. It opens when the station reaches rank ${l.rank}. You're rank ${stationRank(s)}.`, meta: `UNLOCKS · STATION RANK ${l.rank}`, action: null };
     return { ...base, desc: 'Heavy blast doors. Something is moving behind them...', meta: `SEALED · ${l.label.toUpperCase()}`, action: null };
   }
   const m = machineById(target.id);
@@ -632,6 +703,9 @@ function describeBase(s, target) {
   }
   if (m.kind === 'lab') return { ...base, meta: `STATION RANK · ${stationRank(s)}`, action: null };
 
+  if (m.kind === 'garden') return { ...base, meta: `TRAYS · ${s.garden}/${gardenCap(s)} CRYSTALS`, action: s.garden ? `Harvest ${s.garden} crystal${s.garden === 1 ? '' : 's'}` : 'Still growing', enabled: s.garden > 0 };
+  if (m.kind === 'magnet') return { ...base, meta: `DRIFT · EVERY ${Math.round(driftInterval(s))}s · UP TO ${driftMax(s)}`, action: null };
+  if (m.kind === 'projector') return { ...base, meta: `NEST SHIELD · ${Math.ceil(s.eggShield)}/${shieldMax(s)}`, action: null };
   if (m.kind === 'recycler') return { ...base, meta: `HOPPER · ${s.hopper}/${hopperCap(s)} SCRAP`, action: s.hopper ? `Collect ${s.hopper} scrap` : 'Hopper empty', enabled: s.hopper > 0 };
   if (m.kind === 'dock') {
     const full = s.droneCount >= maxDrones(s);
@@ -689,10 +763,10 @@ export function findDriftSpot(s, rng = Math.random) {
 
 function drift(s, dt, events) {
   if (s.scene !== 'station') return;
-  if (!s.flags.signal || s.spawned.length >= DRIFT_MAX) { if (s.spawned.length >= DRIFT_MAX) s.driftTimer = 0; return; }
+  if (!s.flags.signal || s.spawned.length >= driftMax(s)) { if (s.spawned.length >= driftMax(s)) s.driftTimer = 0; return; }
   s.driftTimer += dt;
-  while (s.driftTimer >= DRIFT_INTERVAL && s.spawned.length < DRIFT_MAX) {
-    s.driftTimer -= DRIFT_INTERVAL;
+  while (s.driftTimer >= driftInterval(s) && s.spawned.length < driftMax(s)) {
+    s.driftTimer -= driftInterval(s);
     const spot = findDriftSpot(s);
     if (!spot) break;
     const scrap = 1 + Math.floor(Math.random() * 3) + junkBonus(s);
@@ -781,9 +855,9 @@ export function returnToStation(s, emergency, events = []) {
   s.player = s.stationPlayer || { x: 3, y: 14 };
   s.stationPlayer = null;
   events.push({ type: 'scene', scene: 'station' });
-  if (s.flags.hatched && kept > 0) s.flags.lumenTrip = true;
+  if (s.companion && kept > 0) s.flags.lumenTrip = true;
   if (kept) events.push({ type: 'gain', res: 'crystals', amount: kept, at: targetPos({ type: 'machine', id: 'shuttle' }) });
-  const egg = s.flags.egg ? ' The egg is safe in the Launch Bay.' : '';
+  const egg = ex.eggTaken ? ' The egg is safe in the nest in the Launch Bay.' : '';
   const message = emergency
     ? `Oxygen depleted! The shuttle's autopilot pulled you home. You kept ${kept} of ${ex.haul} crystals.${egg}`
     : `Back aboard with ${kept} crystal${kept === 1 ? '' : 's'}.${egg}`;
@@ -794,110 +868,136 @@ export function returnToStation(s, emergency, events = []) {
 // ---------- Swarms and turrets ----------
 
 export const turretsBuilt = s => MACHINES.filter(m => m.kind === 'pad' && isRestored(s, m.id)).length;
+export const shieldMax = s => EGG_SHIELD + (isRestored(s, 'projector') ? 5 : 0) + 3 * level(s, 'shield');
+const shieldRegen = s => 2 + (isRestored(s, 'projector') ? 1 : 0) + level(s, 'shield');
+/** Breaches that can spawn enemies right now: room open and enough swarms survived. */
+export const activeBreaches = s => BREACHES.filter(b => roomAccessible(s, b.room) && s.swarmCount >= b.fromSwarm);
 
 export function swarmStatus(s) {
-  if (s.swarm) return `${s.swarm.mites.length + s.swarm.spawnLeft} mites · shield ${s.eggShield}/${EGG_SHIELD}`;
+  if (s.swarm) return `${s.swarm.mites.length + s.swarm.queue.length} enemies · shield ${Math.max(0, Math.ceil(s.eggShield))}/${shieldMax(s)}`;
   if (s.scene !== 'station') return 'paused while you\'re away';
   return `next swarm in ${Math.ceil(s.swarmTimer)}s`;
 }
 
-/** Where a mite is, in fractional tile coordinates, given how far it has crawled along its path. */
+/** Where an enemy is, in fractional tile coordinates, from how far it has crawled along its route. */
 export function mitePos(swarm, mite) {
-  const p = swarm.path, i = Math.min(p.length - 1, Math.floor(mite.d)), j = Math.min(p.length - 1, i + 1), f = mite.d - i;
+  const p = swarm.paths[mite.route || 0], i = Math.min(p.length - 1, Math.floor(mite.d)), j = Math.min(p.length - 1, i + 1), f = mite.d - i;
   return { x: p[i].x + (p[j].x - p[i].x) * f, y: p[i].y + (p[j].y - p[i].y) * f };
 }
 
 function startSwarm(s, events) {
-  const path = mitePath(s, BREACH, EGG_SPOT);
-  if (!path) { s.swarmTimer = 10; return; } // the route is blocked; try again shortly
   const n = s.swarmCount;
-  s.swarm = { path, spawnLeft: swarmSize(n), spawnTimer: 0, mites: [], cool: {}, hp: miteHp(n), nextId: 1, leaks: 0 };
+  // Use 1 breach at first, more as swarms grow, but only those with a route to the nest.
+  const routes = activeBreaches(s).map(b => ({ b, path: mitePath(s, b, EGG_SPOT) })).filter(r => r.path);
+  if (!routes.length) { s.swarmTimer = 10; return; } // every route is blocked; try again shortly
+  const use = routes.slice(-Math.min(routes.length, 1 + Math.floor(n / 4))); // newest breaches first
+  const hp = miteHp(n);
+  const queue = swarmRoster(n).map((type, i) => ({ type, route: i % use.length }));
+  s.swarm = { paths: use.map(r => r.path), breaches: use.map(r => r.b.id), queue, spawnTimer: 0, mites: [], cool: {}, hp, nextId: 1, leaks: 0, regen: 0 };
   s.swarmCount += 1;
-  events.push({ type: 'swarm', at: { ...BREACH } });
-  events.push({ type: 'toast', message: `Swarm ${s.swarmCount} incoming! ${swarmSize(n)} mites are crawling out of the Solar Gallery breach.`, error: true });
+  for (const r of use) events.push({ type: 'swarm', at: { x: r.b.x, y: r.b.y } });
+  const kinds = [...new Set(queue.map(q => q.type))].map(t => ENEMIES[t].name.toLowerCase() + 's').join(', ');
+  const where = use.map(r => roomById(r.b.room).name).join(' and ');
+  events.push({ type: 'toast', message: `Swarm ${s.swarmCount} incoming! ${queue.length} enemies (${kinds}) from the ${where}.`, error: true });
 }
 
 function endSwarm(s, won, events) {
   s.swarm = null;
   s.swarmTimer = SWARM_INTERVAL;
+  const max = shieldMax(s);
   if (won === 'held') {
-    events.push({ type: 'toast', message: `Too many mites reached the egg. The shield held at ${s.eggShield}/${EGG_SHIELD}, but this swarm doesn't count as repelled. More turrets!`, error: true });
+    events.push({ type: 'toast', message: `Too many enemies reached the nest. The shield held at ${Math.ceil(s.eggShield)}/${max}, but this swarm doesn't count as repelled. More turrets!`, error: true });
   } else if (won) {
     s.swarmsCleared += 1;
-    s.eggShield = Math.min(EGG_SHIELD, s.eggShield + 2); // the shield only partly recovers between swarms
+    s.eggShield = Math.min(max, s.eggShield + shieldRegen(s)); // the shield only partly recovers between swarms
     const scrap = 4 + s.swarmsCleared, crystals = 1 + Math.floor(s.swarmsCleared / 3);
     s.scrap += scrap; s.crystals += crystals;
-    events.push({ type: 'toast', message: `Swarm repelled! The egg is safe. Salvaged ${scrap} scrap and ${crystals} crystal from the remains.` });
+    events.push({ type: 'toast', message: `Swarm repelled! The nest is safe. Salvaged ${scrap} scrap and ${crystals} crystal${crystals === 1 ? '' : 's'} from the remains.` });
     events.push({ type: 'gain', res: 'scrap', amount: scrap, at: { ...EGG_SPOT } });
   } else {
     const lost = Math.min(s.scrap, 10);
     s.scrap -= lost;
-    s.eggShield = EGG_SHIELD;
-    events.push({ type: 'toast', message: `The egg's shield collapsed! The mites carried off ${lost} scrap and retreated. Build or upgrade more turrets before the next swarm.`, error: true });
+    s.eggShield = max;
+    events.push({ type: 'toast', message: `The nest's shield collapsed! The swarm carried off ${lost} scrap and retreated. Build or upgrade turrets before the next one.`, error: true });
   }
+}
+
+function killEnemy(s, w, m, events) {
+  m.dead = true;
+  const reward = ENEMIES[m.type].reward;
+  s.scrap += reward;
+  events.push({ type: 'gain', res: 'scrap', amount: reward, at: mitePos(w, m), mite: true, enemy: m.type });
 }
 
 function updateSwarm(s, dt, events) {
   if (!s.flags.mites || s.scene !== 'station') return;
+  if (s.eggShield > shieldMax(s)) s.eggShield = shieldMax(s);
   if (!s.swarm) {
     s.swarmTimer -= dt;
     if (s.swarmTimer <= 0) startSwarm(s, events);
     return;
   }
   const w = s.swarm;
-  // Spawn
-  if (w.spawnLeft > 0) {
+  // Spawn the roster one at a time, alternating between breaches
+  if (w.queue.length) {
     w.spawnTimer -= dt;
-    if (w.spawnTimer <= 0) { w.mites.push({ id: w.nextId++, d: 0, hp: w.hp, max: w.hp }); w.spawnLeft -= 1; w.spawnTimer = MITE_SPAWN_GAP; }
+    if (w.spawnTimer <= 0) {
+      const next = w.queue.shift(), e = ENEMIES[next.type];
+      const hp = Math.max(1, Math.round(w.hp * e.hp));
+      w.mites.push({ id: w.nextId++, type: next.type, route: next.route, d: 0, hp, max: hp });
+      w.spawnTimer = MITE_SPAWN_GAP / Math.max(1, w.paths.length * 0.75);
+    }
   }
-  // Crawl
-  const end = w.path.length - 1;
-  for (const m of w.mites) m.d += MITE_SPEED * dt;
-  for (const m of w.mites.filter(x => x.d >= end)) {
+  // Crawl (Shade slows enemies near the engineer)
+  const slowR = shadeRadius(s);
+  for (const m of w.mites) {
+    let v = ENEMIES[m.type].speed;
+    if (slowR) { const p = mitePos(w, m); if (Math.hypot(p.x - s.player.x, p.y - s.player.y) <= slowR) v *= shadeSlow(s); }
+    m.d += v * dt;
+  }
+  for (const m of w.mites) {
+    if (m.d < w.paths[m.route].length - 1) continue;
     m.dead = true;
-    s.eggShield -= 1;
-    w.leaks += 1;
-    events.push({ type: 'eggHit', at: { ...EGG_SPOT } });
+    s.eggShield -= ENEMIES[m.type].damage;
+    w.leaks += ENEMIES[m.type].damage;
+    events.push({ type: 'eggHit', at: { ...EGG_SPOT }, enemy: m.type });
   }
-  // Turrets
+  // Turrets target the enemy furthest along its route
   for (const pad of MACHINES) {
     if (pad.kind !== 'pad' || !isRestored(s, pad.id)) continue;
     const stats = TURRET_STATS[s.turretLevels[pad.id] || 1];
     w.cool[pad.id] = (w.cool[pad.id] || 0) - dt;
     if (w.cool[pad.id] > 0) continue;
-    let best = null;
+    let best = null, bestProgress = -1;
     for (const m of w.mites) {
       if (m.dead) continue;
-      const p = mitePos(w, m);
-      if (Math.hypot(p.x - pad.x, p.y - pad.y) <= TURRET_RANGE && (!best || m.d > best.d)) best = m; // target the leader
+      const p = mitePos(w, m), progress = m.d / (w.paths[m.route].length - 1);
+      if (Math.hypot(p.x - pad.x, p.y - pad.y) <= TURRET_RANGE && progress > bestProgress) { best = m; bestProgress = progress; }
     }
     if (!best) continue;
     w.cool[pad.id] = stats.cooldown;
     best.hp -= stats.damage * turretMultiplier(s);
-    const at = mitePos(w, best);
-    events.push({ type: 'zap', from: { x: pad.x, y: pad.y }, to: at, pad: pad.id });
-    if (best.hp <= 0) {
-      best.dead = true;
-      s.scrap += 1;
-      events.push({ type: 'gain', res: 'scrap', amount: 1, at, mite: true });
-    }
+    events.push({ type: 'zap', from: { x: pad.x, y: pad.y }, to: mitePos(w, best), pad: pad.id });
+    if (best.hp <= 0) killEnemy(s, w, best, events);
   }
-  // Lumen pulses at mites near the engineer
-  if (s.flags.hatched) {
+  // Companion abilities during a swarm
+  if (s.companion === 'lumen') {
     s.lumenCool = (s.lumenCool || 0) - dt;
     const near = w.mites.filter(m => !m.dead && Math.hypot(mitePos(w, m).x - s.player.x, mitePos(w, m).y - s.player.y) <= lumenRange(s));
     if (s.lumenCool <= 0 && near.length) {
       s.lumenCool = LUMEN_COOLDOWN;
       events.push({ type: 'lumenPulse', at: { ...s.player } });
-      for (const m of near) {
-        m.hp -= lumenDamage(s);
-        if (m.hp <= 0) { m.dead = true; s.scrap += 1; events.push({ type: 'gain', res: 'scrap', amount: 1, at: mitePos(w, m), mite: true }); }
-      }
+      for (const m of near) { m.hp -= lumenDamage(s); if (m.hp <= 0) killEnemy(s, w, m, events); }
     }
+  }
+  if (s.companion === 'tide' && s.eggShield < shieldMax(s)) {
+    w.regen += dt;
+    const every = 15 / (1 + 0.2 * level(s, 'lumen'));
+    if (w.regen >= every) { w.regen -= every; s.eggShield = Math.min(shieldMax(s), s.eggShield + 1); events.push({ type: 'shieldUp', at: { ...EGG_SPOT } }); }
   }
   w.mites = w.mites.filter(m => !m.dead);
   if (s.eggShield <= 0) endSwarm(s, false, events);
-  else if (w.spawnLeft === 0 && w.mites.length === 0) endSwarm(s, w.leaks <= 2 ? true : 'held', events);
+  else if (!w.queue.length && !w.mites.length) endSwarm(s, w.leaks <= 2 + Math.floor(s.swarmCount / 4) ? true : 'held', events);
 }
 
 /** Upgrade buttons for a machine's card: every track on it, open or not, with why. */
@@ -939,4 +1039,40 @@ export function recommendUpgrade(s, from = s.player) {
   } else if (missing === 'scrap') target = scrapSource(s, from);
   else target = { type: 'machine', id: 'shuttle' }; // crystals come from KX-7 (and swarms)
   return { track, cost, affordable: false, target: target || { type: 'machine', id: 'shuttle' }, missing };
+}
+
+// ---------- Hazards, nest and companions ----------
+
+/** Vents erupt for VENT_ERUPT seconds once per period (phase-shifted per vent). */
+export function ventActive(h, time) {
+  return ((time + h.phase) % h.period) < VENT_ERUPT;
+}
+/** 0..1 warning glow in the seconds before a vent erupts (presentation and tests). */
+export function ventWarning(h, time) {
+  const t = (time + h.phase) % h.period;
+  return t >= VENT_ERUPT && t > h.period - 1.2 ? (t - (h.period - 1.2)) / 1.2 : 0;
+}
+
+/** Buttons on the nest card: feed each egg, or bond with a hatched companion (one active at a time). */
+export function nestOptions(s) {
+  const opts = [];
+  for (const sp of SPECIES) {
+    if (sp.id in s.eggs) {
+      const w = s.eggs[sp.id];
+      opts.push({ id: `feed:${sp.id}`, kind: 'feed', species: sp.id, label: `Feed ${sp.name} egg · warmth ${w}/${HATCH_FEEDS}`,
+        meta: canAfford(s, FEED_COST) ? `${costText(FEED_COST)}. Hatches after ${HATCH_FEEDS} feedings. ${sp.ability}` : `Needs ${missingText(s, FEED_COST)} more. ${sp.ability}`,
+        enabled: canAfford(s, FEED_COST) });
+    }
+  }
+  for (const sp of SPECIES) {
+    if (s.hatched[sp.id] && s.companion !== sp.id) {
+      opts.push({ id: `bond:${sp.id}`, kind: 'bond', species: sp.id, label: `Bond with ${sp.name}`, meta: `Swap your companion. ${sp.ability}`, enabled: true });
+    }
+  }
+  return opts;
+}
+function nestAction(s, target) {
+  const opts = nestOptions(s);
+  if (target.upgrade) return opts.find(o => o.id === target.upgrade) || null;
+  return opts.find(o => o.kind === 'feed' && o.species === 'lumen') || opts.find(o => o.kind === 'feed') || null;
 }

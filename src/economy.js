@@ -7,7 +7,8 @@ export const level = (s, id) => (s && s.upgrades && Number.isFinite(s.upgrades[i
 
 /** Extra crystals per outcrop from Lumen (+ bond) and charted sectors. */
 export function crystalBonus(s) {
-  const lumen = s.flags && s.flags.hatched ? LUMEN_CRYSTAL_BONUS + Math.floor(level(s, 'lumen') / 3) : 0;
+  // Only Lumen resonates with crystal (1.0: one active companion at a time).
+  const lumen = s.companion === 'lumen' ? LUMEN_CRYSTAL_BONUS + Math.floor(level(s, 'lumen') / 3) : 0;
   return lumen + level(s, 'sector');
 }
 
