@@ -1,7 +1,7 @@
 // Canvas renderer: isometric station, lighting, effects and hit testing.
-import { COURIER_STAGES, MAP_W, MAP_H, ROOMS, DOORS, MACHINES, CRAFT_TIME, DRONE_WORK, BREACH, EGG_SPOT, EGG_SHIELD } from './data.js';
-import { tileAt, roomAt, doorAt, isDoorOpen, liveDebris, FLOOR, WALL, DOOR, AST, AST_W, AST_H, astTileAt, machineActive } from './map.js';
-import { isRestored, roomLit, roomAccessible, powerCap, targetPos, hopperCap, mitePos, craftTime, level } from './systems.js';
+import { COURIER_STAGES, MAP_W, MAP_H, ROOMS, DOORS, MACHINES, CRAFT_TIME, DRONE_WORK, EGG_SPOT, EGG_SHIELD, SPECIES } from './data.js';
+import { tileAt, roomAt, doorAt, isDoorOpen, liveDebris, FLOOR, WALL, DOOR, AST, AST_W, AST_H, astTileAt, machineActive, hazardAt } from './map.js';
+import { isRestored, roomLit, roomAccessible, powerCap, targetPos, hopperCap, mitePos, craftTime, level, activeBreaches, shieldMax, ventActive, ventWarning, gardenCap } from './systems.js';
 
 export const TW = 64, TH = 32;
 export const WALL_H = 58, DOOR_H = 66;
@@ -431,6 +431,9 @@ export function createRenderer(canvas) {
     drones:   { steel:'#40565d', trim:'#83c2ab', label:'DRONES',  code:'06' },
     hangar:   { steel:'#4c535c', trim:'#d5ab6b', label:'LAUNCH',  code:'07' },
     port:     { steel:'#454c57', trim:'#cf8a63', label:'ACCESS',  code:'08' },
+    hydro:    { steel:'#43524e', trim:'#7fd6a0', label:'HYDRO',   code:'09' },
+    vault:    { steel:'#4d4e55', trim:'#d6b46b', label:'VAULT',   code:'10' },
+    armory:   { steel:'#4e4950', trim:'#e0786b', label:'ARMORY',  code:'11' },
   };
   const defaultDeck={ steel:'#40515e', trim:'#bda16b', label:'ACCESS', code:'00' };
   const hashTile=(x,y)=>(((x+31)*73856093)^((y+17)*19349663))>>>0;
@@ -672,7 +675,7 @@ export function createRenderer(canvas) {
     const edge=mix('#3e5665','#b3c6c9',L*.65);
     const leaf=mix('#3c4d5a','#627784',L*.7);
     const recess='#17252f',amber='#c39555';
-    const led=open?'#77e8c4':door.lock.type==='repair'?'#f5b75f':'#e68079';
+    const led=open?'#77e8c4':door.lock.type==='repair'?'#f5b75f':door.lock.type==='rank'?'#9fb8ff':'#e68079';
     const height=DOOR_H;
     ctx.save();ctx.globalAlpha=alpha;
     // Door sill, rails and recessed gasket.
@@ -1527,7 +1530,7 @@ export function createRenderer(canvas) {
     ctx.setTransform(zoom, 0, 0, zoom, a.x - cam.x * zoom + sx * dpr, a.y - cam.y * zoom + sy * dpr);
 
     drawFloor(state, t);
-    if (state.flags.mites) drawBreach(t, Boolean(state.swarm));
+    if (state.flags.mites) for (const b of activeBreaches(state)) drawBreach(b, t, Boolean(state.swarm && state.swarm.breaches.includes(b.id)));
     if (f.selection) drawSelection(f.selection, t, state);
     drawRoute(eng, t);
 
@@ -1539,7 +1542,7 @@ export function createRenderer(canvas) {
     }
     for (const d of liveDebris(state)) list.push({ d: d.x + d.y, fn: () => drawDebris(d, t) });
     (state.drones || []).forEach((dr, i) => list.push({ d: dr.x + dr.y + 0.6, fn: () => drawDrone(dr, t, i, state, dt) }));
-    const drawers = { reactor: () => drawReactor(state, t), recycler: m => drawRecycler(state, m, t), fabricator: m => drawFabricator(state, m, t), locker: m => drawLocker(state, m, t), solar: m => drawSolarConsole(state, m, t), comms: m => drawComms(state, m, t), dock: m => drawDock(state, m, t), shuttle: m => drawShuttle(state, m, t), lab: m => drawLab(state, m, t), pad: m => drawPad(state, m, t), courier: m => drawCourierBerth(state, m, t) };
+    const drawers = { reactor: () => drawReactor(state, t), recycler: m => drawRecycler(state, m, t), fabricator: m => drawFabricator(state, m, t), locker: m => drawLocker(state, m, t), solar: m => drawSolarConsole(state, m, t), comms: m => drawComms(state, m, t), dock: m => drawDock(state, m, t), shuttle: m => drawShuttle(state, m, t), lab: m => drawLab(state, m, t), pad: m => drawPad(state, m, t), courier: m => drawCourierBerth(state, m, t), garden: m => drawGarden(state, m, t), magnet: m => drawMagnet(state, m, t), projector: m => drawProjector(state, m, t) };
     for (const m of MACHINES) if (machineActive(state, m)) list.push({ d: m.x + m.y, fn: () => drawers[m.kind](m) });
     if (state.swarm) for (const mite of state.swarm.mites) {
       const mp = mitePos(state.swarm, mite);
@@ -1549,14 +1552,27 @@ export function createRenderer(canvas) {
     if (!isRestored(state, 'dock')) list.push({ d: 23.5, fn: () => drawDormantDrones(t) });
     if (state.flags.egg) list.push({ d: 21, fn: () => {
       const ep = project(EGG_SPOT.x, EGG_SPOT.y);
-      if (state.flags.hatched) drawHatchedCradle(ep, t);
-      else { drawEgg(ep, t, true); drawEggCracks(ep, t, state.eggWarmth); }
+      const waiting = SPECIES.filter(sp => sp.id in state.eggs);
+      if (waiting.length) {
+        const sp = waiting.find(x => x.id === 'lumen') || waiting[0];
+        drawEgg(ep, t, true); tintEgg(ep, t, sp.accent, true); drawEggCracks(ep, t, state.eggs[sp.id]);
+        if (waiting.length > 1) badge(ep.x + 24, ep.y - 8, `+${waiting.length - 1}`, '#d7b8ff');
+      } else drawHatchedCradle(ep, t);
       if (state.flags.mites) drawShield(state, t);
     } });
     list.push({ d: eng.x + eng.y + 0.05, fn: () => drawEngineer(eng, t, state) });
-    if (state.flags.hatched) { followLumen(eng, dt); list.push({ d: lumen.x + lumen.y + 0.04, fn: () => drawLumen(t) }); }
+    if (state.companion) { followLumen(eng, dt); list.push({ d: lumen.x + lumen.y + 0.04, fn: () => drawLumen(t, state.companion) }); }
     list.sort((p, q) => p.d - q.d);
     for (const item of list) item.fn();
+    // Threat markers draw above the hull so enemies behind full-height walls stay readable.
+    if (state.swarm) for (const mite of state.swarm.mites) {
+      const mp = project(...Object.values(mitePos(state.swarm, mite)));
+      if (!artVisible(mp, 40)) continue;
+      const br = mite.type === 'brute', y = mp.y - (br ? 46 : 28);
+      ctx.save(); ctx.globalAlpha = 0.85;
+      poly([[mp.x - (br ? 5 : 3.5), y - (br ? 6 : 4)], [mp.x + (br ? 5 : 3.5), y - (br ? 6 : 4)], [mp.x, y]], br ? '#ff9a7a' : '#ff6b88', '#2a0d18', 0.8);
+      ctx.restore();
+    }
 
     if (f.beacon) drawBeacon(targetPos(f.beacon, state), t);
     drawEffects();
@@ -1586,7 +1602,7 @@ export function createRenderer(canvas) {
     };
     if (state.scene === 'asteroid') {
       for (const n of AST.nodes) if (!state.expedition?.mined.includes(n.id)) test(n, { type: 'node', id: n.id }, 40);
-      test(AST.egg, { type: 'egg', id: 'egg' }, 50);
+      if (AST.egg) test(AST.egg, { type: 'egg', id: 'egg' }, 50);
       test(AST.pod, { type: 'pod', id: 'pod' }, 56, 30);
     } else {
     for (const d of liveDebris(state)) test(d, { type: 'debris', id: d.id }, d.big ? 40 : 30);
@@ -1708,14 +1724,17 @@ export function createRenderer(canvas) {
   }
   function drawMite(pos,mite,t,swarm){
     const q=project(pos.x,pos.y);if(!artVisible(q,65))return;
+    // Enemy variants share the mite's chitin language: skitters are slim and quick, brutes heavy and horned.
+    const kind=mite.type||'mite',sk=kind==='skitter',br=kind==='brute';
     // Derive screen heading from the existing route; don't alter mite movement.
-    const path=swarm.path,idx=Math.min(path.length-2,Math.max(0,Math.floor(mite.d)));
+    const path=swarm.paths[mite.route||0],idx=Math.min(path.length-2,Math.max(0,Math.floor(mite.d)));
     const next=path[idx+1]||pos,prev=path[idx]||pos;
     const a=project(prev.x,prev.y),b=project(next.x,next.y);
     const heading=Math.atan2(b.y-a.y,b.x-a.x)-Math.PI/2;
-    const phase=t*.025+mite.id*1.71;
-    ellipse(q.x,q.y+2,13,5,'#0505109c');
-    ctx.save();ctx.translate(q.x,q.y-5);ctx.rotate(heading);ctx.scale(1.12,1.12);
+    const phase=t*(sk?.048:br?.014:.025)+mite.id*1.71;
+    ellipse(q.x,q.y+2,br?22:sk?10:13,br?8:4,'#0505109c');
+    ctx.save();ctx.translate(q.x,q.y-(br?8:5));ctx.rotate(heading);
+    const sc=br?1.85:sk?.92:1.12;ctx.scale(sc*(sk?.82:1),sc*(sk?1.18:1));
     // Six jointed legs, alternating contact groups, with pointed feet.
     for(const side of [-1,1]){
       for(let i=0;i<3;i++){
@@ -1729,7 +1748,10 @@ export function createRenderer(canvas) {
       }
     }
     // Armored violet chitin plates with an iridescent dorsal seam.
-    const shell=eqMetal(-8,-12,16,23,'#ad8cc0','#634675','#2d203e');
+    const shell=br?eqMetal(-8,-12,16,23,'#8f6d9e','#4a3358','#1f1529'):sk?eqMetal(-8,-12,16,23,'#c7a9d6','#7a5a8c','#3a2a4a'):eqMetal(-8,-12,16,23,'#ad8cc0','#634675','#2d203e');
+    if(br){ // shoulder plates and horns
+      for(const side of [-1,1]){poly([[side*4,-12],[side*11,-9],[side*10,0],[side*5,-3]],'#5a3f6a','#1a1028',.9);poly([[side*3,7],[side*6,15],[side*2,10]],'#d9c2a8','#2a1a30',.7);}
+    }
     ellipse(0,-5,8.3,10.8,shell,'#1a1028',1.1);
     for(const y of [-9,-5,-1]){
       line(-6,y,0,y+2,'#30243e',1);line(0,y+2,6,y,'#30243e',1);
@@ -1743,14 +1765,14 @@ export function createRenderer(canvas) {
       glow('#ff5278',5,()=>ellipse(side*3,6,1.65,1.5,'#ff7891'));
     }
     ctx.restore();
-    if(mite.hp<mite.max){
-      const k=Math.max(0,Math.min(1,mite.hp/mite.max));
-      eqRect(q.x-10,q.y-24,20,3.7,1.3,'#100f1d','#675269',.6);
-      if(k>0)eqRect(q.x-9,q.y-23.3,18*k,2.2,.8,'#ff7490',null);
+    if(mite.hp<mite.max||br){
+      const k=Math.max(0,Math.min(1,mite.hp/mite.max)),w=br?30:20,y=br?q.y-38:q.y-24;
+      eqRect(q.x-w/2,y,w,3.7,1.3,'#100f1d','#675269',.6);
+      if(k>0)eqRect(q.x-w/2+1,y+.7,(w-2)*k,2.2,.8,'#ff7490',null);
     }
   }
-  function drawBreach(t,active){
-    const p=project(BREACH.x,BREACH.y);if(!artVisible(p,95))return;
+  function drawBreach(b,t,active){
+    const p=project(b.x,b.y);if(!artVisible(p,95))return;
     const pulse=.5+.5*Math.sin(t*(active?.012:.004));
     const g=ctx.createRadialGradient(p.x,p.y,2,p.x,p.y,36);
     g.addColorStop(0,'rgba(160,80,255,'+(.20+pulse*.22)+')');g.addColorStop(1,'rgba(160,80,255,0)');
@@ -1767,7 +1789,7 @@ export function createRenderer(canvas) {
     }
   }
   function drawShield(state,t){
-    const p=project(EGG_SPOT.x,EGG_SPOT.y),k=Math.max(0,Math.min(1,state.eggShield/EGG_SHIELD)),hit=eggFlash>0;
+    const max=shieldMax(state),p=project(EGG_SPOT.x,EGG_SPOT.y),k=Math.max(0,Math.min(1,state.eggShield/max)),hit=eggFlash>0;
     ctx.save();ctx.globalAlpha=.28+.30*k+(hit?.30:0);
     const color=hit?'#ff6b88':k<.4?'#ffbc85':'#9ff7ff';
     ellipse(p.x,p.y-14,26,30,hit?'#ff4d6d22':'#7ff3ff12',color,hit?2.4:1.4);
@@ -1775,7 +1797,7 @@ export function createRenderer(canvas) {
     const a=(t*.0008)%(Math.PI*2);
     ctx.beginPath();ctx.ellipse(p.x,p.y-14,23,27,0,a,a+1.35);ctx.strokeStyle=color;ctx.lineWidth=1.4;ctx.stroke();
     ellipse(p.x,p.y+2,25,9,null,color,.85);ctx.restore();
-    if(state.swarm||k<1)badge(p.x,p.y-54,`⛨ ${state.eggShield}/${EGG_SHIELD}`,k>.4?'#9ff7ff':'#ff8f8b');
+    if(state.swarm||k<1)badge(p.x,p.y-54,`⛨ ${Math.max(0,Math.ceil(state.eggShield))}/${max}`,k>.4?'#9ff7ff':'#ff8f8b');
   }
 
   // ---------- M-12 courier berth (milestone 0.8) ----------
@@ -1800,6 +1822,95 @@ export function createRenderer(canvas) {
     badge(p.x, p.y + 22, ready ? `M-12 · SECTOR ${level(state, 'sector') + 1}` : `M-12 · ${stage}/${COURIER_STAGES.length}`, ready ? '#d7b8ff' : '#ffcf6e');
   }
 
+  // ---------- Expedition hazards ----------
+  // Vents: a crater that glows amber before erupting into a scalding plume.
+  // Radiation pools: sickly green-gold puddles that hum and shed motes. Both read at phone scale.
+  function drawHazard(h,state,t){
+    const p=project(h.x,h.y);if(!artVisible(p,90))return;
+    const time=state.expedition?state.expedition.time||0:t/1000;
+    if(h.type==='rad'){
+      const pulse=.5+.5*Math.sin(t*.004+h.x*1.7+h.y);
+      const g=ctx.createRadialGradient(p.x,p.y,2,p.x,p.y,30);
+      g.addColorStop(0,'rgba(196,255,110,'+(.42+pulse*.2)+')');g.addColorStop(.6,'rgba(150,220,70,.22)');g.addColorStop(1,'rgba(150,220,70,0)');
+      ctx.fillStyle=g;ctx.fillRect(p.x-32,p.y-18,64,36);
+      ellipse(p.x,p.y,22,10,'rgba(120,180,50,.35)','#d6ff8a',1);
+      ctx.save();ctx.globalAlpha=.55;ellipse(p.x,p.y,10+pulse*10,4.5+pulse*4.5,null,'#eaffb0',.8);ctx.restore();
+      for(let i=0;i<3;i++){const k=(t*.0009+i/3+h.x*.13)%1;ellipse(p.x+(i-1)*8,p.y-k*22,1.3,1.3,'rgba(220,255,150,'+(1-k)*.8+')');}
+      return;
+    }
+    const active=ventActive(h,time),warn=ventWarning(h,time);
+    // Crater rim
+    ellipse(p.x,p.y+1,17,8,'#2a2230','#6b5a66',1.2);
+    ellipse(p.x,p.y,10,4.6,'#120c12','#3b2f38',1);
+    const heat=active?1:warn;
+    if(heat>0){
+      glow('#ff9a3c',10+14*heat,()=>ellipse(p.x,p.y,8,3.6,'rgba(255,150,60,'+(.35+heat*.6)+')'));
+    }
+    if(active){
+      // Scalding plume: stacked translucent puffs rising from the vent
+      for(let i=0;i<7;i++){
+        const k=((t*.0022)+i/7)%1,r=6+k*16;
+        ctx.save();ctx.globalAlpha=(1-k)*.55;
+        ellipse(p.x+Math.sin(i*2.1+t*.003)*4*k,p.y-8-k*58,r,r*.8,i%2?'#ffd2a0':'#f3e6da');
+        ctx.restore();
+      }
+      if(Math.random()<.4)spark(p.x+(Math.random()-.5)*8,p.y-6,'#ffb35c');
+    }
+  }
+
+  // ---------- Expansion wing machines ----------
+  function drawGarden(state,m,t){
+    const on=isRestored(state,m.id),p=project(m.x,m.y);
+    if(!artVisible(p,90))return;
+    ctx.save();ctx.translate(p.x,p.y);const c=eqBase(46,12,on);
+    // Two stepped hydroponic trays with crystal sprouts and grow lamps on posts.
+    for(const [y,w] of [[-14,34],[-22,24]])eqRect(-w/2,y,w,7,2,c.right,c.edge);
+    for(const y of [-14,-22])line(-12,y+3,12,y+3,'#3f6a5a',1);
+    const grown=on?Math.min(6,Math.ceil(6*state.garden/Math.max(1,gardenCap(state)))):0;
+    const spots=[[-11,-15],[-4,-16],[4,-15],[11,-16],[-6,-23],[5,-23]];
+    for(let i=0;i<spots.length;i++){
+      const [x,y]=spots[i];
+      if(i<grown)glow('#c08bff',6,()=>drawCrystal(x,y,.22,'#b98cff'));
+      else ellipse(x,y+1,2.2,1,'#2c4a3e');
+    }
+    for(const x of [-19,19]){line(x,-6,x,-34,c.edge,2.4);eqRect(x-5,-37,10,3.5,1.2,on?'#ffe2a0':'#4c5560',c.edge,.7);}
+    if(on){ctx.save();ctx.globalAlpha=.18+.06*Math.sin(t*.003);ellipse(0,-20,26,10,'#ffd98a');ctx.restore();}
+    statusLight(16,-8,on,t);if(!on)eqDamage(-6,-24,8,6);ctx.restore();
+    if(on&&state.garden>0)badge(p.x,p.y-52,`✦ ${state.garden}`,'#d7b8ff');
+  }
+  function drawMagnet(state,m,t){
+    const on=isRestored(state,m.id),p=project(m.x,m.y);
+    if(!artVisible(p,100))return;
+    ctx.save();ctx.translate(p.x,p.y);const c=eqBase(44,12,on);
+    // Upright coil drum with copper windings, braced by side struts.
+    for(const x of [-15,15])line(x,-8,x*.55,-40,c.edge,3);
+    const drum=eqMetal(-13,-46,26,36,'#a9b6bd','#5e7480','#2c3a44');
+    eqRect(-13,-46,26,36,6,drum,c.edge,1);
+    for(let i=0;i<6;i++)line(-12,-41+i*5.6,12,-41+i*5.6,on?'#d08a52':'#7d5a44',2);
+    ellipse(0,-46,13,4,'#7f909a',c.edge,.9);
+    if(on){
+      const k=(t*.0012)%1;
+      ctx.save();ctx.globalAlpha=(1-k)*.6;
+      ellipse(0,-28,16+k*30,8+k*15,null,'#8fd8ff',1.4);ctx.restore();
+    }
+    statusLight(17,-10,on,t);if(!on)eqDamage(-8,-30,8,7);ctx.restore();
+  }
+  function drawProjector(state,m,t){
+    const on=isRestored(state,m.id),p=project(m.x,m.y);
+    if(!artVisible(p,100))return;
+    ctx.save();ctx.translate(p.x,p.y);const c=eqBase(40,12,on);
+    // Tapered emitter pylon with a hard-light lens; when on, a hex lattice shimmers above it.
+    poly([[-9,-10],[9,-10],[5,-40],[-5,-40]],c.left,c.edge,1);
+    eqRect(-7,-46,14,7,2,c.top,c.edge);
+    glow(on?'#7ff3ff':'#33424c',on?14:0,()=>ellipse(0,-50,6,4,on?'#dfffff':'#3a4a54',c.edge,.8));
+    if(on){
+      ctx.save();ctx.globalAlpha=.35+.15*Math.sin(t*.004);
+      for(let i=0;i<6;i++){const a=i*Math.PI/3+t*.0005;poly([[0,-66],[Math.cos(a)*11,-66+Math.sin(a)*5],[Math.cos(a+Math.PI/3)*11,-66+Math.sin(a+Math.PI/3)*5]],null,'#9ff7ff',.8);}
+      ctx.restore();
+    }
+    statusLight(13,-9,on,t);if(!on)eqDamage(-4,-30,8,7);ctx.restore();
+  }
+
   // ---------- Lumen, the hatchling ----------
   // Shares the egg's pearlescent violet membrane palette. Position is presentation-only:
   // it trails the engineer (gameplay uses the engineer's tile for Lumen's pulse range).
@@ -1813,7 +1924,11 @@ export function createRenderer(canvas) {
     lumen.pulse = Math.max(0, lumen.pulse - dt);
   }
   function lumenPulse() { lumen.pulse = 0.6; }
-  function drawLumen(t) {
+  const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(',');
+  // Species share the egg membrane palette; the accent tints halo, fins and core, with small shape cues.
+  function drawLumen(t, speciesId = 'lumen') {
+    const sp = SPECIES.find(x => x.id === speciesId) || SPECIES[0], acc = hexRgb(sp.accent);
+    const tide = sp.id === 'tide', cinder = sp.id === 'cinder', shade = sp.id === 'shade';
     const p = project(lumen.x, lumen.y);
     if (!artVisible(p, 80)) return;
     const hover = 38 + Math.sin(t * 0.0032) * 4, flap = Math.sin(t * 0.012);
@@ -1823,44 +1938,61 @@ export function createRenderer(canvas) {
     if (lumen.pulse > 0) {
       const k = 1 - lumen.pulse / 0.6;
       ctx.save(); ctx.globalAlpha = (1 - k) * 0.8;
-      ellipse(p.x, p.y, 18 + k * 120, 9 + k * 60, '#bd82f614', '#d7b8ff', 2);
+      ellipse(p.x, p.y, 18 + k * 120, 9 + k * 60, `rgba(${acc},.08)`, sp.accent, 2);
       ctx.restore();
     }
     ctx.save(); ctx.translate(p.x, p.y - hover);
+    if (shade) ctx.scale(1.15, 1.15);
     // Halo
     const halo = ctx.createRadialGradient(0, 0, 1, 0, 0, 30);
-    halo.addColorStop(0, 'rgba(189,130,246,' + (0.30 + breathe * 0.18 + lumen.pulse * 0.5) + ')'); halo.addColorStop(1, 'rgba(189,130,246,0)');
+    halo.addColorStop(0, `rgba(${acc},` + (0.30 + breathe * 0.18 + lumen.pulse * 0.5) + ')'); halo.addColorStop(1, `rgba(${acc},0)`);
     ctx.fillStyle = halo; ctx.fillRect(-32, -32, 64, 64);
     // Trailing tendrils
-    for (const [dx, len, ph] of [[-3, 15, 0], [0, 19, 1.3], [3, 14, 2.4]]) {
+    for (const [dx, len0, ph] of [[-3, 15, 0], [0, 19, 1.3], [3, 14, 2.4]]) {
+      const len = len0 * (tide ? 1.45 : shade ? 0.8 : 1);
       const sway = Math.sin(t * 0.006 + ph) * 3;
       ctx.beginPath(); ctx.moveTo(dx, 5);
       ctx.quadraticCurveTo(dx + sway, 5 + len * 0.55, dx - sway * 0.6, 5 + len);
-      ctx.strokeStyle = '#9d79c6aa'; ctx.lineWidth = 1.3; ctx.lineCap = 'round'; ctx.stroke();
+      ctx.strokeStyle = `rgba(${acc},.65)`; ctx.lineWidth = 1.3; ctx.lineCap = 'round'; ctx.stroke();
       ellipse(dx - sway * 0.6, 5 + len, 1.1, 1.1, '#f2deffcc');
     }
     // Translucent wing-fins
     for (const side of [-1, 1]) {
       ctx.save(); ctx.scale(side, 1); ctx.rotate(-0.25 - flap * 0.28);
       ctx.beginPath(); ctx.moveTo(4, -2);
-      ctx.bezierCurveTo(12, -14, 24, -10, 21, -1); ctx.bezierCurveTo(18, 5, 9, 5, 4, 2); ctx.closePath();
+      if (cinder) { ctx.lineTo(10, -15); ctx.lineTo(15, -7); ctx.lineTo(23, -12); ctx.lineTo(19, -1); ctx.bezierCurveTo(16, 5, 9, 5, 4, 2); }
+      else { ctx.bezierCurveTo(12, -14, 24, -10, 21, -1); ctx.bezierCurveTo(18, 5, 9, 5, 4, 2); }
+      ctx.closePath();
       const wing = ctx.createLinearGradient(4, -8, 22, 2);
-      wing.addColorStop(0, '#e9d8ffcc'); wing.addColorStop(1, '#916cae33');
+      wing.addColorStop(0, '#e9d8ffcc'); wing.addColorStop(1, `rgba(${acc},.35)`);
       ctx.fillStyle = wing; ctx.fill(); ctx.strokeStyle = '#cdb1e8aa'; ctx.lineWidth = 0.8; ctx.stroke();
       line(6, -1, 18, -5, '#faf0ff66', 0.6);
       ctx.restore();
     }
     // Pearlescent body (same membrane ramp as the egg)
     const body = ctx.createRadialGradient(-3, -5, 1, 0, 0, 11);
-    body.addColorStop(0, '#faf0ff'); body.addColorStop(0.38, '#cdb1e8'); body.addColorStop(0.78, '#916cae'); body.addColorStop(1, '#513b79');
+    body.addColorStop(0, '#faf0ff'); body.addColorStop(0.38, '#cdb1e8'); body.addColorStop(0.78, sp.id === 'lumen' ? '#916cae' : mixHex('#916cae', sp.accent, 0.45)); body.addColorStop(1, shade ? '#2d2450' : '#513b79');
     ctx.beginPath(); ctx.ellipse(0, 0, 8.5, 9.5, 0, 0, Math.PI * 2); ctx.fillStyle = body; ctx.fill();
     ctx.strokeStyle = '#4b3568'; ctx.lineWidth = 1.1; ctx.stroke();
     const core = ctx.createRadialGradient(0, 2, 0.5, 0, 2, 6);
-    core.addColorStop(0, 'rgba(255,238,255,' + (0.5 + breathe * 0.35) + ')'); core.addColorStop(1, 'rgba(219,171,255,0)');
+    core.addColorStop(0, 'rgba(255,238,255,' + (0.5 + breathe * 0.35) + ')'); core.addColorStop(1, `rgba(${acc},0)`);
     ellipse(0, 2, 6, 6, core);
     // Eyes: soft teal-white, the station's friendly accent colour
     for (const side of [-1, 1]) glow('#9ff7ff', 6, () => ellipse(side * 3, -2, 1.7, 2.1, '#e8ffff'));
     ellipse(-3.2, -6, 2, 1.3, '#fff9ff88');
+    if (cinder && Math.random() < 0.25) spark(p.x + (Math.random() - 0.5) * 10, p.y - hover + 6, '#ffcf8a');
+    ctx.restore();
+  }
+  function mixHex(a, b, k) {
+    const A = hexRgb(a).split(',').map(Number), B = hexRgb(b).split(',').map(Number);
+    return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * k).toString(16).padStart(2, '0')).join('');
+  }
+  /** Tints the shared egg art with a species accent. */
+  function tintEgg(p, t, accent, onStation) {
+    const y = onStation ? p.y - 18 : p.y - 30;
+    ctx.save(); ctx.globalAlpha = 0.32 + 0.1 * Math.sin(t * 0.004);
+    ctx.globalCompositeOperation = 'color';
+    ellipse(p.x, y, 12, 16, accent);
     ctx.restore();
   }
   /** Glowing fissures that spread across the shell with each feeding. */
@@ -2095,20 +2227,21 @@ export function createRenderer(canvas) {
     ctx.setTransform(zoom, 0, 0, zoom, a.x - cam.x * zoom + sx * dpr, a.y - cam.y * zoom + sy * dpr);
     drawAsteroidGround();
     drawLandingZone(project(AST.pod.x,AST.pod.y),t);
+    for(const h of AST.hazards)drawHazard(h,state,t);
     if (f.selection) drawSelection(f.selection, t, state);
     drawRoute(eng, t);
     const list = [];
     for(const b of AST.boulders)list.push({d:b.x+b.y,fn:()=>drawAsteroidBoulder(b)});
     for(const n of AST.nodes)list.push({d:n.x+n.y,fn:()=>drawMineralNode(n,state,t)});
-    list.push({d:AST.egg.x+AST.egg.y,fn:()=>{
+    if(AST.egg)list.push({d:AST.egg.x+AST.egg.y,fn:()=>{
       const p=project(AST.egg.x,AST.egg.y);
       if(!artVisible(p,90))return;
-      if(state.flags.egg)drawEggPedestal(p,false,true);
-      else drawEgg(p,t);
+      if(state.expedition&&state.expedition.eggTaken)drawEggPedestal(p,false,true);
+      else{drawEgg(p,t);const sp=SPECIES.find(x=>x.id===AST.eggSpecies);if(sp&&sp.id!=='lumen')tintEgg(p,t,sp.accent,false);}
     }});
     list.push({ d: AST.pod.x + AST.pod.y, fn: () => { const p = project(AST.pod.x, AST.pod.y); drawCapsule(p.x, p.y, true, t, 1); } });
     list.push({ d: eng.x + eng.y + 0.05, fn: () => drawEngineer(eng, t, state) });
-    if (state.flags.hatched) { followLumen(eng, f.dt || 0.016); list.push({ d: lumen.x + lumen.y + 0.04, fn: () => drawLumen(t) }); }
+    if (state.companion) { followLumen(eng, f.dt || 0.016); list.push({ d: lumen.x + lumen.y + 0.04, fn: () => drawLumen(t, state.companion) }); }
     list.sort((p, q) => p.d - q.d);
     for (const item of list) item.fn();
     if (f.beacon) drawBeacon(targetPos(f.beacon, state), t);

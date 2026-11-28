@@ -479,7 +479,7 @@ const DONE = {
   dock: s => isRestored(s, 'dock'),
   fleet: s => s.droneCount >= 2,
   shuttle: s => isRestored(s, 'shuttle'),
-  expedition: s => Boolean(s.flags.egg) && s.scene === 'station',
+  expedition: s => Boolean(s.flags.egg) && (s.scene === 'station' || Boolean(s.companion) || Boolean(s.flags.lumenTrip)),
   research: s => stationRank(s) > 0,
   defense: s => turretsBuilt(s) >= 2,
   swarms: s => s.swarmsCleared >= 3,

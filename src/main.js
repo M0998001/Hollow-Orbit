@@ -6,11 +6,11 @@ import {
   interact, tick, syncDoors, applyOffline, workTime, targetPos, isInteractive,
   objectiveTarget, roomLit, currentObjective, describe,
 } from './systems.js';
-import { createRenderer } from './render.js?v=090';
-import { createWalkRig, advanceWalk } from './gait.js?v=090';
-import { createUI } from './ui.js?v=090';
-import { sfx, unlock, isMuted, setMuted } from './audio.js?v=090';
-import { createIntro, advanceIntro, introMoment, needsIntro, INTRO_DURATION } from './intro.js?v=090';
+import { createRenderer } from './render.js?v=100';
+import { createWalkRig, advanceWalk } from './gait.js?v=100';
+import { createUI } from './ui.js?v=100';
+import { sfx, unlock, isMuted, setMuted } from './audio.js?v=100';
+import { createIntro, advanceIntro, introMoment, needsIntro, INTRO_DURATION } from './intro.js?v=100';
 
 const storage = (() => { try { return window.localStorage; } catch (_) { return null; } })();
 const canvas = document.getElementById('game');
@@ -394,8 +394,11 @@ function handleEvents(events) {
       case 'feed': renderer.fx.burst(e.at, '#d7b8ff', 18); renderer.fx.ring(e.at, '#c9a0ff'); sfx.part(); break;
       case 'hatch':
         renderer.fx.burst(e.at, '#f2deff', 40); renderer.fx.ring(e.at, '#e9d8ff'); renderer.fx.addShake(6); sfx.complete();
-        setTimeout(() => ui.showHatch(), 1800);
+        setTimeout(() => ui.showHatch(e.species || 'lumen'), 1800);
         break;
+      case 'ventHit': renderer.fx.burst(e.at, '#ffb35c', 24); renderer.fx.addShake(7); sfx.error(); ui.toast('Vent eruption! Scalding gas cost you 8 seconds of oxygen.', 'error'); break;
+      case 'shieldUp': renderer.fx.burst(e.at, '#7fe8e0', 8); break;
+      case 'bond': renderer.fx.ring(e.at, '#e9d8ff'); renderer.fx.burst(e.at, '#d7b8ff', 16); sfx.part(); break;
       case 'lumenPulse': renderer.fx.lumenPulse(); sfx.zap(); break;
       case 'eggHit': renderer.fx.hitEgg(); renderer.fx.burst(e.at, '#ff6b88', 8); sfx.error(); break;
       case 'swarm': renderer.fx.ring(e.at, '#b080ff'); renderer.fx.addShake(6); sfx.alarm(); break;

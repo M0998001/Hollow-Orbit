@@ -1,5 +1,6 @@
 // DOM heads-up display. Reads state, never changes game rules.
 import { currentObjective, objectiveProgress, powerCap, powerUsed, describe, stationRank } from './systems.js';
+import { SPECIES } from './data.js';
 
 const $ = id => document.getElementById(id);
 
@@ -152,7 +153,19 @@ export function createUI(handlers) {
     setSound(on) { el.soundBtn.textContent = `Sound: ${on ? 'on' : 'off'}`; },
     showIntro() { el.intro.hidden = false; },
     showComplete() { el.complete.hidden = false; },
-    showHatch() { $('hatch').hidden = false; },
+    showHatch(species = 'lumen') {
+      const sheet = $('hatch');
+      if (species !== 'lumen') {
+        const sp = SPECIES.find(x => x.id === species);
+        const looks = { tide: 'long, drifting tendrils the colour of shallow water', cinder: 'jagged little fins that shed sparks like embers', shade: 'a broad, dusky body that seems to drink the light' }[species];
+        sheet.querySelector('h2').textContent = sp.name;
+        const ps = sheet.querySelectorAll('p');
+        ps[0].textContent = `The shell splits along its glowing seams. ${sp.name} unfolds with ${looks}, and settles at your shoulder.`;
+        ps[1].textContent = 'Only one companion can keep up with you at a time. The others rest in the nest, and you can swap any time.';
+        ps[2].textContent = sp.ability;
+      }
+      sheet.hidden = false;
+    },
     modalOpen() { return !el.intro.hidden || !el.menu.hidden || !el.complete.hidden || !$('hatch').hidden; },
     resetCache() { last = {}; lastObjective = null; },
   };

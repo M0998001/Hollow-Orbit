@@ -14,6 +14,27 @@ All station walls are now 58 pixels tall in world-space art units, with 66-pixel
 
 Two solar wings are now physically attached to the outer hull of the Comms Deck and Solar Gallery. Bolted mounting saddles, triangulated support trusses, cable runs, rotary joints and central spines connect the segmented photovoltaic leaves to the station. Damaged arrays remain partly folded with cracked cells; restoring the existing solar console deploys both wings and adds a subtle cell sheen. The wings are decorative and do not alter the map, collision, energy costs or save format.
 
+## 1.0: The Expansion
+
+- **A larger station.** A new south wing unseals as your station rank grows. Each new room has a new machine and an upgrade track:
+  - **Hydroponics** (rank 3): a **Crystal Garden** that slowly grows crystals, even while you're away.
+  - **Storage Vault** (rank 6): a **Salvage Magnet** that pulls in more drifting junk.
+  - **Armory** (rank 10): a **Shield Projector** that strengthens the nest's shield.
+- **More invasion points.** There are five hull breaches. New ones join as rooms open and swarms grow, and big swarms come from several breaches at once. Four new turret pads cover the new routes. Red markers show where enemies are, even behind walls.
+- **Three enemy types:**
+  - **Mites**, the basic enemy.
+  - Fast, fragile **skitters**, from swarm 3.
+  - Slow, armoured **brutes**, from swarm 5. Each brute that reaches the nest takes 3 points off its shield.
+- **Four aliens to raise.** Eggs of **Tide**, **Cinder** and **Shade** turn up on expeditions, alongside **Lumen**. You feed them at the nest to hatch them. **Only one companion is with you at a time**, and you can swap from the nest card:
+  - **Lumen** pulses at enemies, and adds crystals on expeditions.
+  - **Tide** restores the nest's shield during swarms, and makes drones faster.
+  - **Cinder** makes turrets stronger, and adds +1 scrap per salvage pile.
+  - **Shade** slows nearby enemies, and adds +20 seconds of oxygen.
+- **Procedurally generated expeditions.** Every launch charts a new asteroid. Deeper sectors are bigger, richer and more dangerous:
+  - **Vents** glow before they erupt. Get caught in one and you lose 8 seconds of oxygen.
+  - **Radiation pools** drain your oxygen faster while you stand in them.
+  - Your route avoids both when it can.
+
 ## Milestone 0.9: Endless Orbit
 
 Hollow Orbit has no ending. It's a long-term progression game, and there's always another level to build.
@@ -116,6 +137,7 @@ Progress saves automatically on the device. To reset, use **☰ → Restart stat
 | 0.6 | ✅ Tower defense: mite swarms, arc turrets, egg shield |
 | 0.7 | ✅ Egg hatching and Lumen, the companion: swarm pulse, crystal resonance |
 | 0.8 | ✅ The Access Port and M-12 courier repairs |
+| 1.0 | ✅ Expansion wing, multiple breaches, three enemy types, four alien species, procedural expeditions with hazards |
 | 0.9 | ✅ Endless progression: leveled upgrade tracks on every system, station rank, rank unlocks, sector charting |
 
 ## Development
