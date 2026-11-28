@@ -422,7 +422,8 @@ const DONE = {
   dock: s => isRestored(s, 'dock'),
   fleet: s => s.droneCount >= 2,
   shuttle: s => isRestored(s, 'shuttle'),
-  expedition: s => Boolean(s.flags.egg) && s.scene === 'station',
+  // Done once the egg is home. Later expeditions (Lumen hatched or a trip together) must not reopen this step.
+  expedition: s => Boolean(s.flags.egg) && (s.scene === 'station' || Boolean(s.flags.hatched) || Boolean(s.flags.lumenTrip)),
   research: s => stationRank(s) > 0,
   defense: s => turretsBuilt(s) >= 2,
   swarms: s => s.swarmsCleared >= 3,

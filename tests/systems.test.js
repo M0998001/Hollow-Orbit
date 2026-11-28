@@ -636,3 +636,15 @@ test('0.9.1.1: drone cargo in saves is validated; older saves load unchanged', (
   const old = sanitize({ version: 9, scrap: 12, droneCount: 2, machines: { dock: true } });
   assert.equal(old.scrap, 12, 'a save without droneCargo gains nothing');
 });
+
+test('0.9.9.1: later expeditions keep the late-game objective instead of reverting to "Follow the signal"', () => {
+  const s = newState();
+  Object.assign(s.machines, { reactor: true, shuttle: true, lab: true });
+  Object.assign(s.flags, { egg: true, hatched: true, lumenTrip: true, mites: true });
+  s.upgrades.reactor = 1;
+  const before = currentObjective(s).id;
+  assert.ok(interact(s, { type: 'machine', id: 'shuttle' }).ok);
+  assert.equal(s.scene, 'asteroid');
+  assert.notEqual(currentObjective(s).id, 'expedition');
+  assert.equal(currentObjective(s).id, before);
+});

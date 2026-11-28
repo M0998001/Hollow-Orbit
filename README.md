@@ -6,6 +6,10 @@ A browser-based isometric game about reclaiming a derelict space station, one re
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**, and launch it from the icon. It runs full-screen like an app.
 
+## 0.9.9.1: Objective fix
+
+- Later expeditions no longer switch the objective card back to "Follow the signal". That story step now stays done once the egg is home.
+
 ## Visual pass 0.9.9: Action feedback and combat polish
 
 Mining strikes emit angular crystal chips and local contact sparks at the two existing pickaxe contact phases. Salvage emits metal fragments, repair work emits welding sparks, and completed systems show a short alignment sweep. The work ring follows the actual confirmed action timer. Resource tags are readable screen-space labels using the real event amounts, with expedition haul distinguished from banked crystals and nearby matching gains combined. Recycler cycle feedback does not imply an inventory award. Arc hits briefly accent the affected mite; defeated mites and drone pickups receive separate visual cues. Transient effect queues are bounded, offscreen particles culled, and scene transitions/restarts clear old effects before new events. Reduced motion limits particles and suppresses camera shake. No action costs, timings, combat rules or save structures change.
