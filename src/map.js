@@ -1,5 +1,5 @@
 // Station grid: tiles, rooms, passability and pathfinding. No DOM access.
-import { MAP_W, MAP_H, ROOMS, DOORS, MACHINES, DEBRIS, ASTEROID_MAP, CRYSTALS_PER_NODE } from './data.js';
+import { MAP_W, MAP_H, ROOMS, DOORS, MACHINES, DEBRIS, CRYSTALS_PER_NODE, VENT_PERIOD, HAZARD_PATH_COST } from './data.js';
 
 export const VOID = 0, FLOOR = 1, WALL = 2, DOOR = 3;
 
@@ -50,29 +50,132 @@ export function isDoorOpen(state, door) {
   return door.lock.type === 'open' || Boolean(state.doors[door.id]);
 }
 
-// ---------- Asteroid ----------
-export const AST_W = Math.max(...ASTEROID_MAP.map(r => r.length));
-export const AST_H = ASTEROID_MAP.length;
-const astTiles = new Uint8Array(AST_W * AST_H);
-/** Objects on the asteroid, parsed from ASTEROID_MAP. */
-export const AST = { nodes: [], boulders: [], egg: null, pod: null, spawn: null };
-ASTEROID_MAP.forEach((row, y) => [...row].forEach((ch, x) => {
-  if (ch === ' ') return;
-  astTiles[y * AST_W + x] = FLOOR;
-  if (ch === 'R') AST.boulders.push({ x, y });
-  if (ch === 'C') AST.nodes.push({ id: `n${AST.nodes.length + 1}`, x, y, crystals: CRYSTALS_PER_NODE });
-  if (ch === 'E') AST.egg = { x, y };
-  if (ch === 'P') AST.pod = { x, y };
-}));
-AST.spawn = [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([dx, dy]) => ({ x: AST.pod.x + dx, y: AST.pod.y + dy }))
-  .find(t => ASTEROID_MAP[t.y]?.[t.x] === '.');
+// ---------- Asteroid (procedurally generated per expedition) ----------
+// The current expedition's layout lives in these live bindings. generateAsteroid() rebuilds them
+// deterministically from a seed, so rules, renderer and tests all see the same map.
+export let AST_W = 1, AST_H = 1;
+let astTiles = new Uint8Array(1);
+/** Objects on the current asteroid. hazards: { type: 'vent'|'rad', x, y, period?, phase? } */
+export const AST = { nodes: [], boulders: [], hazards: [], egg: null, eggSpecies: null, pod: null, spawn: null, seed: 0, sector: 0 };
+
+/** Small, fast, seedable PRNG (mulberry32). */
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const astFloor = (x, y) => x >= 0 && y >= 0 && x < AST_W && y < AST_H && astTiles[y * AST_W + x] === FLOOR;
+/** Tiles reachable on foot from (sx, sy) given a set of blocked keys. */
+function reach(sx, sy, blocked) {
+  const seen = new Set([sy * AST_W + sx]), q = [[sx, sy]];
+  for (let i = 0; i < q.length; i++) for (const [dx, dy] of N4) {
+    const x = q[i][0] + dx, y = q[i][1] + dy, k = y * AST_W + x;
+    if (!seen.has(k) && astFloor(x, y) && !blocked.has(k)) { seen.add(k); q.push([x, y]); }
+  }
+  return seen;
+}
+
+/**
+ * Builds a new asteroid. Deeper sectors are larger, richer and more hazardous.
+ * opts: { sector, egg: species id or null }
+ */
+export function generateAsteroid(seed, { sector = 0, egg = null } = {}) {
+  const r = rng(seed);
+  const ri = (a, b) => a + Math.floor(r() * (b - a + 1));
+  AST_W = 18 + Math.min(8, sector); AST_H = 13 + Math.min(5, Math.floor(sector / 2));
+  astTiles = new Uint8Array(AST_W * AST_H);
+  // Rock body: a union of random ellipses, roughened at the edge
+  const blobs = Array.from({ length: 4 + ri(0, 3) }, () => ({
+    x: ri(4, AST_W - 5), y: ri(3, AST_H - 4), rx: 2.5 + r() * (AST_W / 4), ry: 2 + r() * (AST_H / 3.2),
+  }));
+  for (let y = 1; y < AST_H - 1; y++) for (let x = 1; x < AST_W - 1; x++) {
+    const v = blobs.reduce((m, b) => Math.max(m, 1 - ((x - b.x) / b.rx) ** 2 - ((y - b.y) / b.ry) ** 2), -1);
+    if (v + (r() - 0.5) * 0.35 > 0) astTiles[y * AST_W + x] = FLOOR;
+  }
+  // Landing pod: the floor tile nearest the left edge of the biggest region
+  let pod = null;
+  for (let x = 0; x < AST_W && !pod; x++) for (let y = 0; y < AST_H; y++) {
+    if (astFloor(x, y) && N4.filter(([dx, dy]) => astFloor(x + dx, y + dy)).length >= 2 && reach(x, y, new Set()).size > 40) { pod = { x, y }; break; }
+  }
+  if (!pod) return generateAsteroid(seed + 7919, { sector, egg }); // degenerate rock: reroll
+  // Keep only the pod's connected region
+  const main = reach(pod.x, pod.y, new Set());
+  for (let k = 0; k < astTiles.length; k++) if (!main.has(k)) astTiles[k] = VOID;
+  const spawn = N4.map(([dx, dy]) => ({ x: pod.x + dx, y: pod.y + dy })).find(t => astFloor(t.x, t.y));
+  const key = t => t.y * AST_W + t.x;
+  const blocked = new Set([key(pod)]);
+  const used = new Set([key(pod), key(spawn)]);
+  const free = () => [...main].filter(k => !used.has(k)).map(k => ({ x: k % AST_W, y: Math.floor(k / AST_W) }));
+  const far = (t, d) => Math.abs(t.x - pod.x) + Math.abs(t.y - pod.y) >= d;
+  /** Objects the engineer must be able to walk up to (nodes, the egg, the pod). */
+  const needsAccess = [pod];
+  /**
+   * Place a blocking object only if every walkable tile stays connected and every
+   * object that must be reachable still has an open side.
+   */
+  const placeBlocking = (cands, mustReach = false) => {
+    const before = reach(spawn.x, spawn.y, blocked).size;
+    for (let tries = 0; tries < 40 && cands.length; tries++) {
+      const t = cands.splice(Math.floor(r() * cands.length), 1)[0];
+      blocked.add(key(t));
+      const R = reach(spawn.x, spawn.y, blocked);
+      const open = o => N4.some(([dx, dy]) => R.has((o.y + dy) * AST_W + o.x + dx));
+      if (R.size === before - 1 && needsAccess.every(open) && (!mustReach || open(t))) {
+        used.add(key(t));
+        if (mustReach) needsAccess.push(t);
+        return t;
+      }
+      blocked.delete(key(t));
+    }
+    return null;
+  };
+  AST.nodes = []; AST.boulders = []; AST.hazards = [];
+  AST.egg = null; AST.eggSpecies = egg;
+  if (egg) {
+    const cands = free().filter(t => far(t, Math.floor((AST_W + AST_H) / 3)));
+    AST.egg = placeBlocking(cands.length ? cands : free(), true);
+  }
+  const nodeCount = Math.min(16, 7 + sector);
+  for (let i = 0; i < nodeCount; i++) {
+    const t = placeBlocking(free().filter(c => far(c, 3)), true);
+    if (t) AST.nodes.push({ id: `n${i + 1}`, x: t.x, y: t.y, crystals: CRYSTALS_PER_NODE });
+  }
+  const boulderCount = Math.floor(main.size * 0.07);
+  for (let i = 0; i < boulderCount; i++) { const t = placeBlocking(free().filter(c => far(c, 2))); if (t) AST.boulders.push(t); }
+  // Hazards are walkable, so they never block; they just cost oxygen.
+  const vents = Math.min(9, 2 + Math.floor(sector / 2) + ri(0, 1));
+  for (let i = 0; i < vents; i++) {
+    const c = free().filter(t => far(t, 3)); if (!c.length) break;
+    const t = c[Math.floor(r() * c.length)]; used.add(key(t));
+    AST.hazards.push({ type: 'vent', x: t.x, y: t.y, period: VENT_PERIOD[0] + r() * (VENT_PERIOD[1] - VENT_PERIOD[0]), phase: r() * 9 });
+  }
+  const pools = Math.min(5, Math.floor(sector / 2) + ri(0, 1));
+  for (let i = 0; i < pools; i++) {
+    const c = free().filter(t => far(t, 4)); if (!c.length) break;
+    const seedTile = c[Math.floor(r() * c.length)];
+    const patch = [seedTile, ...N4.map(([dx, dy]) => ({ x: seedTile.x + dx, y: seedTile.y + dy }))]
+      .filter(t => astFloor(t.x, t.y) && !used.has(key(t))).slice(0, 2 + ri(0, 2));
+    for (const t of patch) { used.add(key(t)); AST.hazards.push({ type: 'rad', x: t.x, y: t.y }); }
+  }
+  AST.pod = pod; AST.spawn = spawn; AST.seed = seed; AST.sector = sector;
+  return AST;
+}
+// A default layout so the asteroid scene is never empty (e.g. before the first launch).
+generateAsteroid(7, { sector: 0, egg: 'lumen' });
 
 export function astTileAt(x, y) {
   return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < AST_W && y < AST_H ? astTiles[y * AST_W + x] : VOID;
 }
+export const hazardAt = (x, y) => AST.hazards.find(h => h.x === x && h.y === y) || null;
 export function astObjectAt(state, x, y) {
   if (AST.pod.x === x && AST.pod.y === y) return { type: 'pod', id: 'pod' };
-  if (AST.egg.x === x && AST.egg.y === y) return { type: 'egg', id: 'egg' };
+  if (AST.egg && AST.egg.x === x && AST.egg.y === y) return { type: 'egg', id: 'egg' };
   if (AST.boulders.some(b => b.x === x && b.y === y)) return { type: 'boulder' };
   const node = AST.nodes.find(n => n.x === x && n.y === y);
   if (node && !(state.expedition?.mined || []).includes(node.id)) return { type: 'node', id: node.id };
@@ -90,29 +193,33 @@ export function passable(state, x, y) {
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-/** Breadth-first shortest path. Returns an array of tiles including start, or null. */
+/**
+ * Cheapest path (Dijkstra). Each step costs 1, plus HAZARD_PATH_COST on asteroid hazards, plus a tiny
+ * turn penalty so equal routes come out as straight runs. Returns tiles including start, or null.
+ */
 export function findPath(state, start, goal) {
   if (!passable(state, goal.x, goal.y)) return null;
   const key = (x, y) => y * 64 + x;
-  const came = new Map([[key(start.x, start.y), null]]);
-  const queue = [{ x: start.x, y: start.y, d: -1 }];
-  for (let i = 0; i < queue.length; i++) {
-    const cur = queue[i];
+  const onRock = state.scene === 'asteroid';
+  const dist = new Map([[key(start.x, start.y), 0]]), came = new Map([[key(start.x, start.y), null]]);
+  const open = [{ x: start.x, y: start.y, d: -1, c: 0 }];
+  while (open.length) {
+    let bi = 0;
+    for (let i = 1; i < open.length; i++) if (open[i].c < open[bi].c) bi = i;
+    const cur = open.splice(bi, 1)[0];
+    if (cur.c > dist.get(key(cur.x, cur.y))) continue;
     if (cur.x === goal.x && cur.y === goal.y) {
       const path = [];
-      for (let c = cur; c; c = came.get(key(c.x, c.y))) path.push({ x: c.x, y: c.y });
+      for (let c = { x: cur.x, y: cur.y }; c; c = came.get(key(c.x, c.y))) path.push({ x: c.x, y: c.y });
       return path.reverse();
     }
-    // Keep going in the current direction first, so equal-length paths come out as straight runs
-    // with few turns (zig-zag paths make the engineer flip left/right every tile).
-    const order = cur.d < 0 ? [0, 1, 2, 3] : [cur.d, ...[0, 1, 2, 3].filter(i => i !== cur.d)];
-    for (const i of order) {
+    for (let i = 0; i < 4; i++) {
       const [dx, dy] = DIRS[i];
       const nx = cur.x + dx, ny = cur.y + dy;
-      if (!came.has(key(nx, ny)) && passable(state, nx, ny)) {
-        came.set(key(nx, ny), cur);
-        queue.push({ x: nx, y: ny, d: i });
-      }
+      if (!passable(state, nx, ny)) continue;
+      const step = 1 + (onRock && hazardAt(nx, ny) ? HAZARD_PATH_COST : 0) + (cur.d >= 0 && cur.d !== i ? 0.001 : 0);
+      const c = cur.c + step, k = key(nx, ny);
+      if (!dist.has(k) || c < dist.get(k)) { dist.set(k, c); came.set(k, { x: cur.x, y: cur.y }); open.push({ x: nx, y: ny, d: i, c }); }
     }
   }
   return null;

@@ -4,6 +4,7 @@ import { roomAt, isDoorOpen } from './map.js';
 import { currentObjective, objectiveProgress, powerCap, powerUsed, describe, stationRank,
   level, trackById, nextCost, trackBlocked, roomAccessible, roomLit, isRestored,
   hopperCap, maxDrones, maxOxygen } from './systems.js';
+import { SPECIES } from './data.js';
 
 const $ = id => document.getElementById(id);
 const wideLayout = () => window.innerWidth>=700 || (window.innerWidth>=560 && window.innerWidth>window.innerHeight && window.innerHeight<=500);
@@ -221,7 +222,19 @@ export function createUI(handlers) {
     setSound(on){el.soundBtn.textContent=`Sound: ${on?'on':'off'}`;},
     showIntro(){closeOverview(false);el.intro.hidden=false;},
     showComplete(){closeOverview(false);el.complete.hidden=false;},
-    showHatch(){closeOverview(false);el.hatch.hidden=false;},
+    showHatch(species='lumen'){
+      closeOverview(false);
+      if(species!=='lumen'){
+        const sp=SPECIES.find(x=>x.id===species);
+        const looks={tide:'long, drifting tendrils the colour of shallow water',cinder:'jagged little fins that shed sparks like embers',shade:'a broad, dusky body that seems to drink the light'}[species]||'glassy fins';
+        el.hatch.querySelector('h2').textContent=sp.name;
+        const ps=el.hatch.querySelectorAll('p');
+        if(ps[0])ps[0].textContent=`The shell splits along its glowing seams. ${sp.name} unfolds with ${looks}, and settles at your shoulder.`;
+        if(ps[1])ps[1].textContent='Only one companion can keep up with you at a time. The others rest in the nest, and you can swap any time.';
+        if(ps[2])ps[2].textContent=sp.ability;
+      }
+      el.hatch.hidden=false;
+    },
     modalOpen(){return !el.intro.hidden||!el.menu.hidden||!el.complete.hidden||!el.hatch.hidden||!el.overview.hidden;},
     resetCache(){last={};lastObjective=null;lastUpg='';lastSelection='';lastOverview='';lastScene=null;closeOverview(false);}
   };

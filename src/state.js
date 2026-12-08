@@ -1,11 +1,11 @@
 // Game state shape, saving and loading. No DOM access (storage is injected).
-import { SPAWN, DEBRIS, MACHINES, DOORS, UPGRADE_TRACKS, EGG_SHIELD, HOPPER_CAP } from './data.js';
-import { passable, tileAt, roomAt, machineAt, FLOOR, AST } from './map.js';
+import { SPAWN, DEBRIS, MACHINES, DOORS, UPGRADE_TRACKS, EGG_SHIELD, SPECIES, HOPPER_CAP } from './data.js';
+import { passable, tileAt, roomAt, machineAt, FLOOR, AST, generateAsteroid } from './map.js';
 import { nodeYield, level } from './economy.js';
 
-export const SAVE_KEY = 'hollow-orbit-save-v9';
-export const STATE_VERSION = 9;
-const OLD_KEYS = ['hollow-orbit-save-v8', 'hollow-orbit-save-v7', 'hollow-orbit-save-v6', 'hollow-orbit-save-v5', 'hollow-orbit-save-v4', 'hollow-orbit-save-v3']; // older saves are upgraded in place
+export const SAVE_KEY = 'hollow-orbit-save-v10';
+export const STATE_VERSION = 10;
+const OLD_KEYS = ['hollow-orbit-save-v9', 'hollow-orbit-save-v8', 'hollow-orbit-save-v7', 'hollow-orbit-save-v6', 'hollow-orbit-save-v5', 'hollow-orbit-save-v4', 'hollow-orbit-save-v3']; // older saves are upgraded in place
 
 export function newState(now = Date.now()) {
   return {
@@ -22,9 +22,15 @@ export function newState(now = Date.now()) {
     swarmCount: 0,        // swarms started (sets difficulty)
     swarmsCleared: 0,
     eggShield: EGG_SHIELD,
-    eggWarmth: 0,         // feedings given to the egg (hatches at HATCH_FEEDS)
     lumenCool: 0,
     courierStage: 0,      // M-12 repairs completed (0-3)
+    eggs: {},             // species id -> warmth, for eggs waiting in the nest
+    hatched: {},          // species id -> true once hatched
+    companion: null,      // the one active companion's species id
+    garden: 0,            // crystals grown in the Crystal Garden's trays
+    gardenTimer: 0,
+    seedBase: Math.floor(Math.random() * 1e9), // per-save seed for procedural expeditions
+    expeditionCount: 0,
     swarm: null,          // the active swarm (runtime only; not saved)
     cleared: [],          // debris ids already salvaged
     doors: {},            // door id -> true once opened
@@ -52,7 +58,7 @@ const nonNegInt = (v, fallback = 0) => (Number.isFinite(v) && v >= 0 ? Math.floo
 /** Validates untrusted saved data and fills in anything missing. */
 export function sanitize(raw, now = Date.now()) {
   const s = newState(now);
-  if (!raw || typeof raw !== 'object' || ![3, 4, 5, 6, 7, 8, STATE_VERSION].includes(raw.version)) return s;
+  if (!raw || typeof raw !== 'object' || ![3, 4, 5, 6, 7, 8, 9, STATE_VERSION].includes(raw.version)) return s;
   s.scrap = nonNegInt(raw.scrap);
   s.parts = nonNegInt(raw.parts);
   s.crystals = nonNegInt(raw.crystals);
@@ -85,12 +91,22 @@ export function sanitize(raw, now = Date.now()) {
   if (raw.turretLevels && typeof raw.turretLevels === 'object') {
     for (const m of MACHINES) if (m.kind === 'pad' && raw.turretLevels[m.id] === 2) s.turretLevels[m.id] = 2;
   }
-  s.eggWarmth = Math.min(3, nonNegInt(raw.eggWarmth));
+  const speciesIds = new Set(SPECIES.map(x => x.id));
+  if (raw.hatched && typeof raw.hatched === 'object') for (const id of Object.keys(raw.hatched)) if (speciesIds.has(id) && raw.hatched[id] === true) s.hatched[id] = true;
+  if (raw.eggs && typeof raw.eggs === 'object') for (const id of Object.keys(raw.eggs)) if (speciesIds.has(id) && !s.hatched[id]) s.eggs[id] = Math.min(2, nonNegInt(raw.eggs[id]));
+  // Saves before 1.0 had a single egg (Lumen) tracked by flags and eggWarmth.
+  if (raw.flags && raw.flags.hatched === true) s.hatched.lumen = true;
+  else if (raw.flags && raw.flags.egg === true && !('lumen' in s.eggs)) s.eggs.lumen = Math.min(2, nonNegInt(raw.eggWarmth));
+  s.companion = speciesIds.has(raw.companion) && s.hatched[raw.companion] ? raw.companion : (s.hatched.lumen ? 'lumen' : Object.keys(s.hatched)[0] || null);
+  s.garden = Math.min(40, nonNegInt(raw.garden));
+  s.gardenTimer = Number.isFinite(raw.gardenTimer) && raw.gardenTimer >= 0 ? raw.gardenTimer : 0;
+  if (Number.isFinite(raw.seedBase)) s.seedBase = Math.floor(raw.seedBase) >>> 0;
+  s.expeditionCount = nonNegInt(raw.expeditionCount);
   s.courierStage = Math.min(3, nonNegInt(raw.courierStage));
   // No artificial ceiling (older builds clamped to 99); just a sanity bound against corrupt data.
   s.swarmCount = Math.min(1e6, nonNegInt(raw.swarmCount));
   s.swarmsCleared = Math.min(s.swarmCount, nonNegInt(raw.swarmsCleared));
-  s.eggShield = Math.min(EGG_SHIELD, Math.max(1, nonNegInt(raw.eggShield, EGG_SHIELD)));
+  s.eggShield = Math.min(60, Math.max(1, nonNegInt(raw.eggShield, EGG_SHIELD)));
   // An interrupted swarm is abandoned; the next one arrives shortly after reopening.
   s.swarmTimer = Math.min(Number.isFinite(raw.swarmTimer) && raw.swarmTimer > 0 ? raw.swarmTimer : 30, 75);
   if (raw.swarm) s.swarmTimer = 30;
@@ -158,6 +174,11 @@ export function clear(storage) {
  */
 export function recoverHaul(s, ex) {
   if (!ex || typeof ex !== 'object' || !Array.isArray(ex.mined)) return 0;
+  // Expeditions are procedural: rebuild the same rock from its seed to know which outcrops existed.
+  if (Number.isFinite(ex.seed)) {
+    const egg = SPECIES.some(sp => sp.id === ex.egg) ? ex.egg : null;
+    generateAsteroid(ex.seed >>> 0, { sector: level(s, 'sector'), egg });
+  }
   const valid = new Set(AST.nodes.map(n => n.id));
   const mined = [...new Set(ex.mined.filter(id => valid.has(id)))];
   const bound = mined.reduce((n, id) => n + nodeYield(s, AST.nodes.find(x => x.id === id)), 0);

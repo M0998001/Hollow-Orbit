@@ -50,6 +50,27 @@ All station walls are now 58 pixels tall in world-space art units, with 66-pixel
 
 Two solar wings are now physically attached to the outer hull of the Comms Deck and Solar Gallery. Bolted mounting saddles, triangulated support trusses, cable runs, rotary joints and central spines connect the segmented photovoltaic leaves to the station. Damaged arrays remain partly folded with cracked cells; restoring the existing solar console deploys both wings and adds a subtle cell sheen. The wings are decorative and do not alter the map, collision, energy costs or save format.
 
+## 1.0: The Expansion
+
+- **A larger station.** A new south wing unseals as your station rank grows. Each new room has a new machine and an upgrade track:
+  - **Hydroponics** (rank 3): a **Crystal Garden** that slowly grows crystals, even while you're away.
+  - **Storage Vault** (rank 6): a **Salvage Magnet** that pulls in more drifting junk.
+  - **Armory** (rank 10): a **Shield Projector** that strengthens the nest's shield.
+- **More invasion points.** There are five hull breaches. New ones join as rooms open and swarms grow, and big swarms come from several breaches at once. Four new turret pads cover the new routes. Red markers show where enemies are, even behind walls.
+- **Three enemy types:**
+  - **Mites**, the basic enemy.
+  - Fast, fragile **skitters**, from swarm 3.
+  - Slow, armoured **brutes**, from swarm 5. Each brute that reaches the nest takes 3 points off its shield.
+- **Four aliens to raise.** Eggs of **Tide**, **Cinder** and **Shade** turn up on expeditions, alongside **Lumen**. You feed them at the nest to hatch them. **Only one companion is with you at a time**, and you can swap from the nest card:
+  - **Lumen** pulses at enemies, and adds crystals on expeditions.
+  - **Tide** restores the nest's shield during swarms, and makes drones faster.
+  - **Cinder** makes turrets stronger, and adds +1 scrap per salvage pile.
+  - **Shade** slows nearby enemies, and adds +20 seconds of oxygen.
+- **Procedurally generated expeditions.** Every launch charts a new asteroid. Deeper sectors are bigger, richer and more dangerous:
+  - **Vents** glow before they erupt. Get caught in one and you lose 8 seconds of oxygen.
+  - **Radiation pools** drain your oxygen faster while you stand in them.
+  - Your route avoids both when it can.
+
 ## 0.9.1.1: Drone cargo fix
 
 - **Scrap that drones are carrying survives a reload.** Before, if the game closed while a drone was flying home with scrap, that scrap was lost, even though the debris was already gone. Now each drone's load is saved and added to your scrap when you reopen. The drones start again at the dock, empty, so the same cargo can't be counted twice. Each load is capped at what one drone trip can carry: a full recycler hopper or the largest junk piece. Older saves load unchanged.
@@ -60,7 +81,7 @@ Two solar wings are now physically attached to the outer hull of the Comms Deck 
 - **Expedition hauls survive a reload.** If the game closes mid-expedition, you reopen on the station with every crystal you legitimately mined. The amount is checked against the outcrops you actually mined, at your current upgrade levels, so a damaged save can't mint crystals or award the same haul twice. Running out of oxygen still keeps half.
 - **Outcrop cards show the real yield**, including Lumen, bond and sector bonuses.
 - **Guidance is consistent.** The objective card, the gold marker and the **★ suggested** upgrade button all point at the same thing: the cheapest upgrade you can afford now. If you can't afford any, they point at the cheapest upgrade plus where to get what you're missing (the fabricator for parts, debris or the recycler for scrap, the shuttle for crystals). On the asteroid, the marker keeps you mining while you have the oxygen to reach the next outcrop and still get back to the pod.
-- **At full upgrade** (rank 131), the objective says so plainly and the marker stays off. Swarms and expeditions continue, and next-tier upgrades are planned.
+- **At full upgrade** (rank 161 with the 1.0 expansion tracks), the objective says so plainly and the marker stays off. Swarms and expeditions continue, and next-tier upgrades are planned.
 - **Late swarms stay beatable.** A swarm plateaus at 25 enemies, and enemy health grows more slowly after swarm 30. Swarm counts above 99 are no longer cut back when you reload.
 - Drone grabbers animate in time with thruster upgrades.
 
@@ -203,6 +224,8 @@ Progress saves automatically on the device. To reset, use **☰ → Restart stat
 | 0.6 | ✅ Tower defense: mite swarms, arc turrets, egg shield |
 | 0.7 | ✅ Egg hatching and Lumen, the companion: swarm pulse, crystal resonance |
 | 0.8 | ✅ The Access Port and M-12 courier repairs |
+| 1.0 | ✅ Expansion wing, multiple breaches, three enemy types, four alien species, procedural expeditions with hazards |
+
 | 0.9.1.1 | ✅ Drone cargo survives reload |
 | 0.9.1 | ✅ Stabilization: reload-safe hauls, quadratic economy, consistent guidance |
 | 0.9 | ✅ Endless progression: leveled upgrade tracks on every system, station rank, rank unlocks, sector charting |
